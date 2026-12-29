@@ -167,7 +167,13 @@ namespace
 {
 	bool IsSupportedRuntime(const SKSE::QueryInterface* skse)
 	{
-		return skse && !skse->IsEditor() && skse->RuntimeVersion() == SKSE::RUNTIME_VR_1_4_15;
+		if (!skse || skse->IsEditor())
+			return false;
+		// SKSE VR reports 1.4.15.1: the last number marks the VR runtime and is not part of the game's version.
+		const auto version = skse->RuntimeVersion();
+		return version.major() == SKSE::RUNTIME_VR_1_4_15.major() &&
+		       version.minor() == SKSE::RUNTIME_VR_1_4_15.minor() &&
+		       version.patch() == SKSE::RUNTIME_VR_1_4_15.patch();
 	}
 }
 
