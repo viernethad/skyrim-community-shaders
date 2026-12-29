@@ -514,10 +514,6 @@ void Upscaling::DrawSettings()
 			HasPendingVRRenderScaleTransition();
 		DrawVRRenderScaleModeSetting(*this, renderScaleProfile);
 		DrawVRStartupRenderTargetSetting(*this);
-			ImGui::TextUnformatted("Save settings and restart Skyrim VR to apply.");
-		}
-	}
-
 		DrawVRReleaseStartupTargetsSetting(*this);
 		DrawVRRenderScaleLinkSetting();
 		if (IsNeuralRenderingRenderScaleRequired())
@@ -1230,10 +1226,6 @@ void Upscaling::DrawPerformanceSettings(bool a_advanced)
 		const auto renderScaleProfile = GetPendingVRRenderScaleDesiredProfile();
 		DrawVRRenderScaleModeSetting(*this, renderScaleProfile);
 		DrawVRStartupRenderTargetSetting(*this);
-			ImGui::TextUnformatted("Save settings and restart Skyrim VR to apply.");
-		}
-	}
-
 		DrawVRReleaseStartupTargetsSetting(*this);
 		if (openCompositeBlocksUpscaling) {
 			Util::Text::WrappedWarning("%s", kOpenCompositeRenderScaleBlockWarning);
