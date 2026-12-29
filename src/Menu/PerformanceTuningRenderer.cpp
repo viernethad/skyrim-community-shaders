@@ -3312,7 +3312,7 @@ namespace
 		response["readiness"] = {
 			{ "ready", readiness.Ready() },
 			{ "idle", readiness.idle },
-			{ "vr", readiness.vr },
+			{ "vr", true },
 			{ "inGame", readiness.inGame },
 			{ "menuAvailable", readiness.menuAvailable },
 			{ "measurementSupported", readiness.measurementSupported },

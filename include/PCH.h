@@ -66,6 +66,13 @@ namespace stl
 	}
 
 	template <std::size_t idx, class T>
+	void write_vfunc(REL::VariantOffset offset)
+	{
+		REL::Relocation<std::uintptr_t> vtbl{ offset };
+		T::func = vtbl.write_vfunc(idx, T::thunk);
+	}
+
+	template <std::size_t idx, class T>
 	void write_vfunc(REL::Offset offset)
 	{
 		REL::Relocation<std::uintptr_t> vtbl{ offset };
