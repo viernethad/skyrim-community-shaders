@@ -1,3 +1,4 @@
+#include "BundledDxvk.h"
 #include "Api/AcceptedDrawService.h"
 #include "Api/ColourPipelineProbeDevBenchBridge.h"
 #include "Api/EditorDevBenchBridge.h"
@@ -491,6 +492,7 @@ bool Load()
 
 	CheckIncompatiblePlugins();
 	if (errors.empty()) {
+		BundledDxvk::Install();  // Before every hook on D3D11 and DXGI
 		globals::features::renderDoc.Load();
 		Hooks::InstallEarlyHooks();
 		logger::info("Calling feature Load methods");
