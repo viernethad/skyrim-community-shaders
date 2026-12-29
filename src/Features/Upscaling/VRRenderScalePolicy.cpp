@@ -7,6 +7,7 @@
 #include "Features/Upscaling/Detail/RenderDoc.h"
 #include "Features/Upscaling/Detail/Settings.h"
 #include "Features/Upscaling/Detail/VRLoading.h"
+#include "Features/Upscaling/Detail/VRMenuTrace.h"
 #include "Features/Upscaling/Detail/VRMenu.h"
 #include "Features/Upscaling/Detail/VRPolicy.h"
 #include "Features/Upscaling/Detail/VRRelatch.h"
@@ -542,10 +543,9 @@ Upscaling::UpscaleMethod Upscaling::GetRuntimeUpscaleMethod() const
 // the picture does not change, but the controller becomes Active in time.
 void Upscaling::ServiceVRPreLoadRenderScaleReadiness()
 {
-	// Cheap reasons to stop first: not VR, enough attempts made, or the controller is
+	// Cheap reasons to stop first: enough attempts made, or the controller is
 	// no longer Idle, which means the work is done or already under way.
-	if (!globals::game::isVR ||
-		vrPreLoadReadinessRequests >= VRVendorRelatchPolicy::kPreLoadReadinessMaxRequests ||
+	if (vrPreLoadReadinessRequests >= VRVendorRelatchPolicy::kPreLoadReadinessMaxRequests ||
 		vrRenderScaleTransitionState.load(std::memory_order_acquire) != VRRenderScaleTransitionState::Idle) {
 		return;
 	}
@@ -555,7 +555,7 @@ void Upscaling::ServiceVRPreLoadRenderScaleReadiness()
 	// from which a save can be loaded too. There the menu check alone would say no, so
 	// "nothing was ever loaded, and no load is being finished" counts as well.
 	const bool outsideWorld = IsMainMenuContextActive() ||
-	                          (GetVRStartupLoadKind() == VRStartupLoadKind::Unknown &&
+	                          (!HasVRGameLoadStarted() &&
 								  !IsVRPostLoadCompositorHoldActive());
 	// In the world or during a load it is too late to prepare that load, and a request
 	// could disturb the game while the player is in it. Stop here, before the more
