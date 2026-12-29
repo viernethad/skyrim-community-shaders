@@ -1810,6 +1810,11 @@ namespace UpscalingDetail
 	}
 
 
+	bool HasVRGameLoadStarted() noexcept
+	{
+		return GetVRStartupLoadKind() != VRStartupLoadKind::Unknown;
+	}
+
 	bool IsVRNewGameStartupLoad() noexcept
 	{
 		return GetVRStartupLoadKind() == VRStartupLoadKind::NewGame;
