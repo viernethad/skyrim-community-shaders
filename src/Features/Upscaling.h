@@ -43,6 +43,7 @@
 #include "Upscaling/VRRenderScaleAuthorityPolicy.h"
 #include "Upscaling/VRRenderScalePreparationPolicy.h"
 #include "Upscaling/VRSubmitCamera.h"
+#include "Upscaling/VRStartupTargetLeftovers.h"
 #include "Upscaling/VRSubmitColorContract.h"
 #include "Upscaling/VRSubmitInputFreshnessPolicy.h"
 #include "Upscaling/VRSubmitInputReusePolicy.h"
@@ -430,6 +431,7 @@ public:
 		uint dlssPreset = kDLSSPresetK;  // Settings ids: J, K, L, M, F, E (default K)
 		uint renderScaleMode = 1;
 		bool renderScaleLinkedToUpscaling = true;
+		bool releaseStartupTargets = true;  // Release replaced startup targets; VR only, needs a restart
 		uint perfMode = 1;
 		uint streamlineLogLevel = 0;  // 0=Off, 1=Default, 2=Verbose
 		float sharpnessFSR = 0.9f;
@@ -2116,6 +2118,7 @@ public:
 
 private:
 	std::vector<VREngineTargetSlotProvenance> vrEngineTargetOwnedOutputProvenance;
+	VRStartupTargetLeftovers vrStartupTargetLeftovers;
 	void* vrEngineTargetProvenanceRenderer = nullptr;
 	ID3D11Device* vrEngineTargetProvenanceDevice = nullptr;
 
@@ -3480,6 +3483,9 @@ public:
 	bool AbortVRLowPeakNativeRestoreProgress(uint64_t a_expectedOwnerEpoch, uint64_t a_expectedGuardEpoch);
 	void ClearOwnedVRLowPeakNativeRestoreProgress(uint64_t a_expectedEpoch);
 	void ClearAllVRLowPeakNativeRestoreProgress();
+	/** Run Skyrim's own target creation and, during startup, record which references it wrote. */
+	void CreateEngineTargetsWithOwnership(void (*a_create)());
+	void ReleaseVRStartupTargetLeftovers();
 	bool HasPendingVREngineTargetRetirement() const;
 	bool CanAdmitVREngineTargetRetirement(uint64_t a_epoch);
 	void QueueVREngineTargetRetirement(

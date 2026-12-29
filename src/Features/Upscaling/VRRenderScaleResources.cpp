@@ -1759,6 +1759,73 @@ bool Upscaling::CanAdmitVREngineTargetRetirement(uint64_t a_epoch)
 	return false;
 }
 
+void Upscaling::CreateEngineTargetsWithOwnership(void (*a_create)())
+{
+	if (!loaded || !settings.releaseStartupTargets || vrStartupTargetLeftovers.IsSettled() ||
+		!IsVREngineTargetRetirementAvailable()) {
+		a_create();
+		return;
+	}
+
+	// The first creation runs before CSX has seen the new device.
+	if (!globals::d3d::device)
+		globals::ReInit();
+
+	VREngineTargetGenerationSnapshot snapshot{};
+	try {
+		snapshot = CaptureVREngineTargetGeneration();
+	} catch (const std::exception& e) {
+		snapshot.valid = false;
+		InvalidateVREngineTargetOwnershipProvenance();
+		vrStartupTargetLeftovers.Abandon();
+		logger::warn("[VRRenderScale] Startup target ownership is not tracked: {}", e.what());
+	}
+
+	a_create();
+	if (!snapshot.valid)
+		return;
+
+	// Nothing runs between the creator and this loop, so a changed slot holds a
+	// reference the creator wrote. Later rebuilds may then retire it as proven.
+	constexpr size_t renderTargetPointerCount =
+		static_cast<size_t>(RE::RENDER_TARGETS::kVRTOTAL) * VRStartupTargetLeftovers::kPointersPerRenderTarget;
+	uint32_t createdPointerCount = 0;
+	for (const auto& slot : snapshot.slots) {
+		void* const current = slot.read(slot.address);
+		if (current == slot.previous)
+			continue;
+		if (current)
+			++createdPointerCount;
+		vrEngineTargetOwnedOutputProvenance[slot.provenanceIndex] = { slot.address, current };
+		if (!current || !slot.provenReference)
+			continue;
+		try {
+			vrStartupTargetLeftovers.Add(
+				slot.provenReference,
+				VRStartupTargetLeftovers::IsSkippedByCleanup(slot.provenanceIndex, renderTargetPointerCount));
+		} catch (const std::exception&) {
+			vrStartupTargetLeftovers.Abandon();
+		}
+	}
+	logger::info("[VRRenderScale] Tracking {} startup target reference(s).", createdPointerCount);
+}
+
+void Upscaling::ReleaseVRStartupTargetLeftovers()
+{
+	if (vrStartupTargetLeftovers.IsSettled())
+		return;
+	const bool abandoned = vrStartupTargetLeftovers.IsAbandoned();
+	const auto references = vrStartupTargetLeftovers.Settle();
+	// The table no longer names these, and D3D11 itself defers destruction until
+	// the GPU is done, so dropping the creator's reference is enough.
+	for (void* reference : references)
+		static_cast<IUnknown*>(reference)->Release();
+	if (abandoned)
+		logger::warn("[VRRenderScale] Replaced startup targets are kept: unexpected ownership pattern.");
+	else if (!references.empty())
+		logger::info("[VRRenderScale] Released {} replaced startup target reference(s).", references.size());
+}
+
 void Upscaling::QueueVREngineTargetRetirement(
 	uint64_t a_epoch,
 	bool a_supported,

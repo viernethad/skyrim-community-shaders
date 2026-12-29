@@ -1785,6 +1785,7 @@ struct BSOpenVR_GetRenderTargetSize
 
 void Upscaling::DataLoaded()
 {
+	ReleaseVRStartupTargetLeftovers();
 	VRRenderScaleDevBenchBridge::Install();
 	FSRColorContractDevBenchBridge::Install();
 	FSRTemporalTuningDevBenchBridge::Install();
