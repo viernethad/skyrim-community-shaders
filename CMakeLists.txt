@@ -5296,6 +5296,11 @@ if(BUILD_CONTROLLER_TESTS)
         VRStartupRenderTargetSize
         tests/vr_startup_render_target_size_test.cpp
     )
+    add_controller_test(
+        vr_startup_target_leftovers_test
+        VRStartupTargetLeftovers
+        tests/vr_startup_target_leftovers_test.cpp
+    )
     add_test(
         NAME VRStabilizerReentry
         COMMAND
