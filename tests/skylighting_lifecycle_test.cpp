@@ -357,6 +357,35 @@ struct Renderer
 struct Deferred
 {
 	Texture3D* directionalShadowLights = nullptr;
+	struct
+	{
+		float ShadowProj[2][16]{};
+		float4 EndSplitDistances, StartSplitDistances;
+	} directionalShadowLightData;
+};
+/** @brief Without a render graph: the feature must update its probes on D3D11. */
+struct ORGSkylighting
+{
+	struct Frame
+	{
+		ID3D11ShaderResourceView* occlusion = nullptr;
+		ID3D11ShaderResourceView* zenith = nullptr;
+		ID3D11ShaderResourceView* cascades = nullptr;
+		struct
+		{
+			float shadowProj[32]{};
+			float splitDistances[4]{};
+		} shadows;
+		std::array<ID3D11UnorderedAccessView*, 4> volumes{};
+		std::array<uint32_t, 3> groups{};
+	};
+	static ORGSkylighting& Get()
+	{
+		static ORGSkylighting graph;
+		return graph;
+	}
+	void Setup() {}
+	bool Update(const Frame&) { return false; }
 };
 namespace globals
 {

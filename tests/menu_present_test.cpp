@@ -128,6 +128,27 @@ namespace CSX::Api
 		renderOrder += "accepted;";
 	}
 }
+// Inactive in this test, so none of them counts as an effect.
+struct DxvkInteropSelfTest
+{
+	static void RunFrame() {}
+};
+namespace RenderGraph::Testing
+{
+	struct GraphSelfTest
+	{
+		static void RunFrame() {}
+	};
+}
+struct RenderGraphRuntime
+{
+	static RenderGraphRuntime& Get()
+	{
+		static RenderGraphRuntime runtime;
+		return runtime;
+	}
+	void SealPresented() {}
+};
 namespace REL
 {
 	template <class Function>

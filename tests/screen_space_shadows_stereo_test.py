@@ -280,6 +280,7 @@ namespace Util {
         template<class... Args> T* Get(Args&&...) { return syncAvailable ? &syncShader : nullptr; }
     };
     float2 ConvertToDynamic(float2 value) { return value; }
+    float4 GetCameraData() { return {}; }
     auto* GetCurrentSceneDepthSRV(bool) { return &nativeView; }
     void BindGlobalConstantBuffersForCS(Context*) {}
     bool TryGetDepthSrvDimensions(ID3D11ShaderResourceView* view, uint& width, uint& height) {
@@ -323,6 +324,7 @@ struct ScreenSpaceShadows {
     bool enableStereoSync = true, useStereoReproject = false;
     RAYMARCH_CONSTANTS;
     STEREO_CONSTANTS;
+    RAYMARCH_DISPATCHES;
     ConstantBuffer* raymarchCB = nullptr;
     ID3D11SamplerState* pointBorderSampler = nullptr;
     RESOURCE_FIELDS
@@ -340,6 +342,17 @@ struct ScreenSpaceShadows {
         delete raymarchCB; delete stereoSyncCB;
         if (pointBorderSampler) pointBorderSampler->Release();
     }
+};
+// Without a render graph the feature must do all its work on D3D11.
+struct ORGScreenSpaceShadows {
+    struct Frame {
+        ID3D11ShaderResourceView* depth; ID3D11UnorderedAccessView* output;
+        uint sampleCount; bool terrainBlendingDepth; float4 cameraData;
+        const std::array<ScreenSpaceShadows::Dispatches, 2>& eyes;
+    };
+    static ORGScreenSpaceShadows& Get() { static ORGScreenSpaceShadows graph; return graph; }
+    void Setup(uint, bool) {}
+    bool Raymarch(const Frame&) { return false; }
 };
 PRODUCTION_METHODS
 void RunFrame(ScreenSpaceShadows& feature) { ++globals::state->frameCount; feature.Prepass(); }
@@ -488,6 +501,7 @@ int main() {
         driver = driver.replace("BEND_SETTINGS", block(header, "struct BendSettings"))
         driver = driver.replace("RAYMARCH_CONSTANTS", block(header, "struct alignas(16) RaymarchCB"))
         driver = driver.replace("STEREO_CONSTANTS", block(header, "struct alignas(16) StereoSyncCB"))
+        driver = driver.replace("RAYMARCH_DISPATCHES", block(header, "struct Dispatches"))
         measurement = block(header, "virtual bool IsPerformanceCostMeasurementEnabled()")
         driver = driver.replace("MEASUREMENT_ENABLED", measurement.replace("virtual ", "").replace(" override", ""))
         driver = driver.replace("RESOURCE_FIELDS", fields)

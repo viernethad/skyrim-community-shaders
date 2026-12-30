@@ -5,6 +5,8 @@ extract_between("${_lighting}" "\tconst bool hasEngineDirectionalShadowMask =" "
 extract_between("${_lighting}" "\tfloat dirSoftShadow = 1.0;" "#\tif defined(SCREEN_SPACE_SHADOWS) && defined(DEFERRED)" selection.hlsli)
 extract_between("${_lighting}" "#\tif defined(SKYLIGHTING_SHADOW_VIS)\n\tif (useSkylightingShadow)" "\n\tfloat3 diffuseColor =" merge.hlsli)
 file(READ "${PROJECT_ROOT}/package/Shaders/Common/Permutation.hlsli" PERMUTATION)
+file(READ "${PROJECT_ROOT}/package/Shaders/Common/NamespacedCBuffer.hlsli" _namespaced_cbuffer)
+string(REPLACE [[#include "Common/NamespacedCBuffer.hlsli"]] "${_namespaced_cbuffer}" PERMUTATION "${PERMUTATION}")
 file(READ "${PROJECT_ROOT}/package/Shaders/Common/LightingFlags.hlsli" LIGHTING_FLAGS)
 string(REPLACE [[#include "Common/Permutation.hlsli"]] "" LIGHTING_FLAGS "${LIGHTING_FLAGS}")
 file(READ "${OUTPUT_DIRECTORY}/mask.hlsli" ENGINE_MASK)
