@@ -2,12 +2,13 @@
 
 #ifdef CSX_VULKAN_ENABLED
 
-#	include "Features/Upscaling/FidelityFX.h"
-
 #	include <FidelityFX/api/include/vk/ffx_api_vk.h>
 
 namespace
 {
+	// FidelityFX::PluginDir. Its header cannot be included here: AMD's Direct3D 12 and Vulkan headers define the same names.
+	constexpr const wchar_t* kLibraryFolder = L"Data\\Shaders\\Upscaling\\FidelityFX";
+
 	// Far more frames than DXVK and the driver ever hold back.
 	constexpr std::uint64_t kFramesUntilUnused = 120;
 
@@ -83,7 +84,7 @@ bool VulkanFsr::LoadLibraries()
 {
 	if (loaded)
 		return true;
-	const auto path = std::filesystem::absolute(std::filesystem::path(FidelityFX::PluginDir)) / L"amd_fidelityfx_loader_vk.dll";
+	const auto path = std::filesystem::absolute(std::filesystem::path(kLibraryFolder)) / L"amd_fidelityfx_loader_vk.dll";
 	const HMODULE library = ::LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
 	if (!library)
 		return Fail("amd_fidelityfx_loader_vk.dll does not load", ::GetLastError());
