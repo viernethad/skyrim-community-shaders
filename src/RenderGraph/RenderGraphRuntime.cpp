@@ -280,6 +280,11 @@ bool RenderGraphRuntime::MakeGraphHost(Impl& a_state)
 	try {
 		auto settings = org::runtime::GetOpenRenderGraphSettings();
 		settings.useAsyncCompute = false;
+		// Timing marks and counters around every pass. CS's profiler reads them; CSX has no reader, and they cost more than small passes do.
+		wchar_t statistics[2]{};
+		const bool passStatistics = ::GetEnvironmentVariableW(L"CS_ORG_PASS_STATISTICS", statistics, 2) == 1 && statistics[0] == L'1';
+		settings.collectPassStatistics = passStatistics;
+		settings.collectPipelineStatistics = false;
 		settings.passOrder = org::runtime::PassOrder::ByLevel;
 		org::runtime::SetOpenRenderGraphSettings(settings);
 
