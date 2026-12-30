@@ -4,6 +4,9 @@
 
 NOTE: This repository does not contain any effects 11-related code from upstream !!!
 
+> **Vulkan experiment**
+> This branch runs Vulkan work beside the game's Direct3D 11. Start with [docs/vulkan/README.md](docs/vulkan/README.md).
+
 # Community Shaders Expanded (CSX) – Unofficial Fork
 
 SKSE core plugin for community-driven advanced graphics modifications.
