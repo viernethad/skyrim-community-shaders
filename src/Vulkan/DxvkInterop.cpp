@@ -117,11 +117,11 @@ bool DxvkInterop::CreateSlots()
 		return false;
 
 	slots.resize(kCommandBufferCount);
-	for (std::uint32_t i = 0; i < kCommandBufferCount; ++i) {
-		slots[i].commands = commandBuffers[i];
+	for (std::uint32_t slot = 0; slot < kCommandBufferCount; ++slot) {
+		slots[slot].commands = commandBuffers[slot];
 		VkFenceCreateInfo fenceInfo{ VK_STRUCTURE_TYPE_FENCE_CREATE_INFO };
 		fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-		if (!Check(vk.vkCreateFence(device, &fenceInfo, nullptr, &slots[i].finished), "vkCreateFence"))
+		if (!Check(vk.vkCreateFence(device, &fenceInfo, nullptr, &slots[slot].finished), "vkCreateFence"))
 			return false;
 	}
 	return true;
