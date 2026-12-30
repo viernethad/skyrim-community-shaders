@@ -1,0 +1,82 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+
+struct DxvkOrgInteropResourceInfo;
+
+namespace org
+{
+	class GraphHost;
+}
+
+namespace rhi
+{
+	class Device;
+}
+
+/**
+ * @brief The render graph (Panthuncia's OpenRenderGraph) on the Vulkan device that DXVK renders the game with.
+ *
+ * Ported from RenderGraphRuntime in Community Shaders (branch rtgi-vulkan, GPL-3.0), its "guest" mode: DXVK stays the game's
+ * D3D11, and each epoch of the graph is submitted at its place among the D3D11 commands. Differences for CSX and VR:
+ * - Optional and off by default (CS_ORG=1 turns it on). A failure turns the graph off and the game goes on in D3D11, where CS stops the game.
+ * - Epochs run on the render thread with the graphics queue alone. CS's submission thread, compute and copy queues and build
+ *   manager are not ported yet, nor are the epochs of its Drawcall Limit Fix.
+ */
+class RenderGraphRuntime
+{
+public:
+	/** @brief The epochs, in frame order: each is a graph of its own that runs at one place in the frame. */
+	enum class Segment : std::uint32_t
+	{
+		SelfTest,  // RenderGraph::Testing::GraphSelfTest, before Present
+		Count
+	};
+
+	static RenderGraphRuntime& Get();
+
+	/** @brief Whether the player asked for the graph. */
+	static bool Requested();
+
+	/** @brief Asks DXVK for the device features the graph needs. After dxvk_d3d11.dll is loaded, before the game creates its device. */
+	static void RequestDeviceFeatures();
+
+	/** @brief Adopts DXVK's Vulkan device and makes the graph host. Render thread, once the D3D11 device exists. Tries once. */
+	bool Initialize();
+
+	/** @brief Waits for the graph's work and releases it. DXVK calls it before it destroys its device. */
+	void Shutdown();
+
+	bool IsActive() const;
+	const std::string& GetDisabledReason() const;
+
+	/** @brief The graph host, to add extensions to, or null while the graph is off. */
+	org::GraphHost* Host();
+	rhi::Device Device();
+
+	/** @brief Runs an epoch at this place among the D3D11 commands. Render thread. False when it did not run. */
+	bool ExecuteEpoch(Segment a_segment);
+
+	/** @brief Closes the graph's frame. Render thread, once per Present. */
+	void SealPresented();
+
+	/** @brief Describes a D3D11 resource's Vulkan object, which DXVK keeps in place from then on. */
+	bool DescribeResource(IUnknown* a_object, DxvkOrgInteropResourceInfo& a_info);
+
+private:
+	struct Impl;
+
+	RenderGraphRuntime();
+	~RenderGraphRuntime();
+
+	bool Disable(std::string a_reason);
+	bool ResolveGuestDevice(Impl& a_state, struct DxvkOrgInteropDeviceInfo& a_info);
+	bool AdoptGuestDevice(Impl& a_state, const struct DxvkOrgInteropDeviceInfo& a_info);
+	bool MakeGraphHost(Impl& a_state);
+
+	std::unique_ptr<Impl> impl;
+	std::string disabledReason;
+	bool attempted = false;
+};

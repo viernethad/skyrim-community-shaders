@@ -1,5 +1,7 @@
 #include "BundledDxvk.h"
 
+#include "RenderGraph/RenderGraphRuntime.h"
+
 #include <Windows.h>
 #include <d3d11.h>
 #include <dxgi.h>
@@ -91,6 +93,7 @@ namespace BundledDxvk
 		SKSE::PatchIAT(createDevice, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
 		SKSE::PatchIAT(createFactory, "dxgi.dll", "CreateDXGIFactory1");
 		installed = true;
+		RenderGraphRuntime::RequestDeviceFeatures();
 		logger::info("[DXVK] Skyrim VR renders through the bundled DXVK.");
 	}
 

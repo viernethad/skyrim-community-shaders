@@ -424,6 +424,8 @@ if(CSX_VULKAN_HEADERS)
     target_compile_definitions(${PROJECT_NAME} PRIVATE CSX_VULKAN_ENABLED)
 endif()
 
+include(RenderGraph)
+
 target_link_libraries(
     ${PROJECT_NAME}
     PRIVATE

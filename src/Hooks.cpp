@@ -52,6 +52,8 @@
 #include "State.h"
 #include "TruePBR.h"
 #include "Util.h"
+#include "RenderGraph/RenderGraphRuntime.h"
+#include "RenderGraph/Testing/GraphSelfTest.h"
 #include "Vulkan/DxvkInteropSelfTest.h"
 #include "Utils/ShaderDescriptor.h"
 #include <detours/detours.h>
@@ -1907,6 +1909,7 @@ struct IDXGISwapChain_Present
 		globals::features::screenshotFeature.OnBeforePresent(This);
 		globals::features::screenshotFeature.DrawPostCaptureIndicator();
 		DxvkInteropSelfTest::RunFrame();
+		RenderGraph::Testing::GraphSelfTest::RunFrame();
 
 		const uint64_t beforePresentTicks = frameDiagActive ? ReadFrameDiagCounterTicks() : 0;
 		HRESULT retval;
@@ -1916,6 +1919,7 @@ struct IDXGISwapChain_Present
 #endif
 			retval = func(This, SyncInterval, Flags);
 		}
+		RenderGraphRuntime::Get().SealPresented();
 		if (FAILED(retval))
 			LogFirstPresentFailure(retval);
 #ifdef DEVBENCH_BRIDGE_ENABLED

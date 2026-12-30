@@ -73,6 +73,7 @@
 #include "Presets/LookProfiles.h"
 #include "Presets/LookSceneRuntime.h"
 #include "Presets/ModlistSettings.h"
+#include "RenderGraph/RenderGraphRuntime.h"
 #include "Profiler.h"
 #include "SceneSettingsManager.h"
 #include "SettingsMigrations.h"
@@ -1070,6 +1071,10 @@ void State::Setup()
 	// Probe typed UAV load support before features set up their resources, so any
 	// gating logic that wants to read the log can run during feature SetupResources.
 	CheckTypedUAVLoadSupport();
+
+	// Adopt DXVK's Vulkan device for the render graph before features create
+	// resources; features fall back to their D3D11 paths when it stays inactive.
+	RenderGraphRuntime::Get().Initialize();
 
 	uint32_t loadedFeatureSetupCount = 0;
 	Feature::ForEachLoadedFeature("SetupResources", [&](Feature* feature) {
