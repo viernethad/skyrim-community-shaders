@@ -2209,6 +2209,11 @@ bool FidelityFX::AreRuntimeUpscalerContextsCompatible(
 		a_contextCount == 0 || a_contextCount > std::size(runtimeUpscalerContexts)) {
 		return false;
 	}
+#ifdef CSX_VULKAN_ENABLED
+	// Its contexts take the place of these, which would only hold memory.
+	if (VulkanFsr::IsInUse())
+		return true;
+#endif
 	if (std::ranges::any_of(
 			runtimeUpscalerContextIndeterminate,
 			[](bool a_indeterminate) { return a_indeterminate; })) {
@@ -3336,6 +3341,10 @@ FidelityFX::LifecycleResult FidelityFX::EnsureRuntimeUpscalerContexts(uint32_t a
 		RecordRuntimeProviderResult(false);
 		return LifecycleResult::Failed;
 	}
+#ifdef CSX_VULKAN_ENABLED
+	if (VulkanFsr::IsInUse())
+		return LifecycleResult::Ready;
+#endif
 	const auto interopResult = EnsureRuntimeUpscalerInterop();
 	if (interopResult != LifecycleResult::Ready) {
 		if (interopResult == LifecycleResult::Failed)
@@ -4469,7 +4478,8 @@ bool FidelityFX::UpscaleStereoRegionsWithVulkan(const RuntimeDispatchPlan& a_pla
 	}
 
 	CS_GPU_PASS("Upscaling::VulkanFsr");
-	if (!VulkanFsr::Get().Upscale(setup, eyes, a_plan.selected, globals::d3d::device, globals::d3d::context))
+	const bool compilingShaders = globals::shaderCache && globals::shaderCache->IsCompiling();
+	if (!VulkanFsr::Get().Upscale(setup, eyes, a_plan.selected && !compilingShaders, globals::d3d::device, globals::d3d::context))
 		return false;
 
 	const auto path = GetRuntimeUpscalerProviderFramePath(a_plan.requestedVersion);
@@ -4508,7 +4518,7 @@ FidelityFX::StereoUpscaleResult FidelityFX::UpscaleStereoRegions(
 	if (a_regions[0].contextIndex == a_regions[1].contextIndex)
 		return StereoUpscaleResult::Failed;
 
-	const auto runtimePlan = ResolveRuntimeDispatchPlan();
+	auto runtimePlan = ResolveRuntimeDispatchPlan();
 	if (runtimePlan.deferred)
 		return StereoUpscaleResult::Deferred;
 	if (!runtimePlan.valid)
@@ -4518,9 +4528,14 @@ FidelityFX::StereoUpscaleResult FidelityFX::UpscaleStereoRegions(
 	if (runtimePlan.contextCount != a_regions.size())
 		return StereoUpscaleResult::Failed;
 #ifdef CSX_VULKAN_ENABLED
-	if (VulkanFsr::IsRequested() && UpscaleStereoRegionsWithVulkan(runtimePlan, a_regions)) {
-		runtimeUpscalerUsedForFrame = true;
-		return StereoUpscaleResult::Ready;
+	if (VulkanFsr::IsInUse()) {
+		if (UpscaleStereoRegionsWithVulkan(runtimePlan, a_regions)) {
+			runtimeUpscalerUsedForFrame = true;
+			return StereoUpscaleResult::Ready;
+		}
+		// The plan counted on Vulkan, so Direct3D 12 has no contexts in this frame.
+		runtimePlan.selected = false;
+		runtimePlan.providerSetupDeferred = true;
 	}
 #endif
 	if (!runtimePlan.selected) {
