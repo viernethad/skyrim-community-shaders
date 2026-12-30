@@ -1,3 +1,33 @@
+#if defined(CS_ORG_BINDLESS)
+#	include "Common/OrgResources.hlsli"
+
+// ShadowUpdateCB's layout packed tightly, as a LATCH entry needs. Must match TerrainShadows::ShadowUpdateCB.
+struct ShadowUpdateConstants
+{
+	float2 LightPxDir;
+	float2 LightDeltaZ;
+	uint StartPxCoord;
+	float2 PxSize;
+	float BlendWeight;
+	float2 PosRange;
+	float2 ZRange;
+};
+
+// The two textures' handles, then the latch region of this dispatch.
+#	define SHADOW_UPDATE_RESOURCES(X)                     \
+		X(SRV, Texture2D<float>, TexHeight, 0)             \
+		X(UAV, RWTexture2D<float2>, RWTexShadowHeights, 0) \
+		X(LATCH, ShadowUpdateConstants, ShadowUpdate, 0)
+ORG_PUSH_BLOCK(SHADOW_UPDATE_RESOURCES(ORG_HANDLE))
+SHADOW_UPDATE_RESOURCES(ORG_RESOURCE)
+
+static const float2 LightPxDir = ShadowUpdate.LightPxDir;
+static const float2 LightDeltaZ = ShadowUpdate.LightDeltaZ;
+static const uint StartPxCoord = ShadowUpdate.StartPxCoord;
+static const float BlendWeight = ShadowUpdate.BlendWeight;
+static const float2 PosRange = ShadowUpdate.PosRange;
+static const float2 ZRange = ShadowUpdate.ZRange;
+#else
 Texture2D<float> TexHeight : register(t0);
 RWTexture2D<float2> RWTexShadowHeights : register(u0);
 
@@ -11,6 +41,7 @@ cbuffer ShadowUpdateCB : register(b0)
 	float2 PosRange : packoffset(c2.x);
 	float2 ZRange : packoffset(c2.z);
 }
+#endif
 
 float2 GetInterpolatedHeightRW(float2 pxCoord, bool isVertical)
 {

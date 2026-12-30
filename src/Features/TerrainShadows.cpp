@@ -7,6 +7,7 @@
 #include "GpuPass.h"
 #include "SkySync.h"
 #include "State.h"
+#include "TerrainShadows/ORGTerrainShadows.h"
 #include "Util.h"
 #include "Utils/Game.h"
 
@@ -195,6 +196,7 @@ void TerrainShadows::SetupResources()
 	}
 
 	CompileComputeShaders();
+	ORGTerrainShadows::Get().Setup();
 }
 
 void TerrainShadows::CompileComputeShaders()
@@ -343,6 +345,7 @@ void TerrainShadows::Precompute()
 		candidate->CreateSRV(srvDesc);
 		candidate->CreateUAV(uavDesc);
 		texShadowHeight = std::move(candidate);
+		ORGTerrainShadows::Get().SetHeightmap(texHeightMap->resource.get(), texShadowHeight->resource.get());
 	}
 
 	needPrecompute = false;
@@ -456,6 +459,28 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 	shadowUpdateCBData.ZRange = cachedHeightmap->zRange;
 	shadowUpdateCBData.BlendWeight = a_refreshImmediately ? 1.0f : 0.5f;
 
+	const uint updateCount = a_refreshImmediately ? maxUpdates : 1u;
+	const uint groupCount = abs(shadowUpdateCBData.LightPxDir.x) >= abs(shadowUpdateCBData.LightPxDir.y) ? height : width;
+
+	// This frame's stripes, in order. The render graph runs them when it holds the heightmap.
+	std::vector<ShadowUpdateCB> dispatches;
+	dispatches.reserve(updateCount);
+	for (uint update = 0; update < updateCount; ++update) {
+		shadowUpdateCBData.StartPxCoord = edgePxCoord + signDir * shadowUpdateIdx * updateLength;
+		dispatches.push_back(shadowUpdateCBData);
+		shadowUpdateIdx = (shadowUpdateIdx + 1) % maxUpdates;
+	}
+	if (!ORGTerrainShadows::Get().Submit(dispatches, groupCount))
+		DispatchShadowUpdate(updateProgram, dispatches, groupCount);
+
+	shadowHeightValid = true;
+	return true;
+}
+
+void TerrainShadows::DispatchShadowUpdate(ID3D11ComputeShader* a_program, std::span<const ShadowUpdateCB> a_dispatches, uint a_groups)
+{
+	auto context = globals::d3d::context;
+
 	/* ---- BACKUP ---- */
 	struct ShaderState
 	{
@@ -481,20 +506,12 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 	context->CSSetShaderResources(0, ARRAYSIZE(newer.srvs), newer.srvs);
 	context->CSSetUnorderedAccessViews(0, ARRAYSIZE(newer.uavs), newer.uavs, nullptr);
 	context->CSSetConstantBuffers(0, 1, &newer.buffer);
-	context->CSSetShader(updateProgram, nullptr, 0);
-	{
-		CS_GPU_PASS("TerrainShadows::ShadowUpdate");
-		const uint updateCount = a_refreshImmediately ? maxUpdates : 1u;
-		for (uint update = 0; update < updateCount; ++update) {
-			shadowUpdateCBData.StartPxCoord = edgePxCoord + signDir * shadowUpdateIdx * updateLength;
-			shadowUpdateCB->Update(shadowUpdateCBData);
-			context->Dispatch(abs(shadowUpdateCBData.LightPxDir.x) >= abs(shadowUpdateCBData.LightPxDir.y) ? height : width, 1, 1);
-			shadowUpdateIdx = (shadowUpdateIdx + 1) % maxUpdates;
-		}
+	context->CSSetShader(a_program, nullptr, 0);
+	CS_GPU_PASS("TerrainShadows::ShadowUpdate");
+	for (const auto& dispatch : a_dispatches) {
+		shadowUpdateCB->Update(dispatch);
+		context->Dispatch(a_groups, 1, 1);
 	}
-
-	shadowHeightValid = true;
-	return true;
 }
 
 void TerrainShadows::ReflectionsPrepass()

@@ -6,6 +6,7 @@
 #include "DxvkExports.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
+#include <ORGModuleServices/ShaderCompiler.h>
 #include <OpenRenderGraph/GraphHost.h>
 #include <OpenRenderGraph/Runtime.h>
 
@@ -18,6 +19,11 @@ struct RenderGraphRuntime::Impl
 	std::unique_ptr<rhi::DevicePtr> device = std::make_unique<rhi::DevicePtr>();
 	std::shared_ptr<org::Runtime> orgRuntime;
 	std::unique_ptr<org::GraphHost> host;
+	std::unique_ptr<org::services::ShaderCompiler> shaderCompiler;
+	std::atomic<std::uint64_t> retiredSubmissions{ 0 };
+	/** @brief ReleaseAfterGpu's owners, with the last submission that may use them. */
+	std::vector<std::pair<std::uint64_t, std::shared_ptr<const void>>> releases;
+	std::vector<std::function<void()>> shutdownReleases;
 	std::thread::id streamThread;
 	std::atomic<std::uint64_t> streamEnqueued{ 0 };
 	std::atomic<std::uint64_t> streamSubmitted{ 0 };

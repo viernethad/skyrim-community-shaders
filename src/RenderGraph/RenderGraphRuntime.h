@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -9,6 +10,12 @@ struct DxvkOrgInteropResourceInfo;
 namespace org
 {
 	class GraphHost;
+	class RenderGraph;
+}
+
+namespace org::services
+{
+	class ShaderCompiler;
 }
 
 namespace rhi
@@ -31,7 +38,8 @@ public:
 	/** @brief The epochs, in frame order: each is a graph of its own that runs at one place in the frame. */
 	enum class Segment : std::uint32_t
 	{
-		SelfTest,  // RenderGraph::Testing::GraphSelfTest, before Present
+		TerrainShadows,  // ORGTerrainShadows, in the feature's EarlyPrepass
+		SelfTest,        // RenderGraph::Testing::GraphSelfTest, before Present
 		Count
 	};
 
@@ -55,12 +63,23 @@ public:
 	/** @brief The graph host, to add extensions to, or null while the graph is off. */
 	org::GraphHost* Host();
 	rhi::Device Device();
+	/** @brief The runtime shader compiler (DXC beside the DXVK DLLs), or null. */
+	org::services::ShaderCompiler* ShaderCompiler();
 
-	/** @brief Runs an epoch at this place among the D3D11 commands. Render thread. False when it did not run. */
-	bool ExecuteEpoch(Segment a_segment);
+	/**
+	 * @brief Runs an epoch at this place among the D3D11 commands. Render thread. False when it did not run.
+	 * @param a_commit Writes the run's values (latches, gates) before its passes are prepared.
+	 */
+	bool ExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_commit = {});
+
+	/** @brief Render thread. Keeps a_owner until the GPU has finished every epoch submitted so far. */
+	void ReleaseAfterGpu(std::shared_ptr<const void> a_owner);
 
 	/** @brief Closes the graph's frame. Render thread, once per Present. */
 	void SealPresented();
+
+	/** @brief Render thread, while the graph is active. Shutdown calls a_release first, so that a feature lets go of its graph objects. */
+	void ReleaseAtShutdown(std::function<void()> a_release);
 
 	/** @brief Describes a D3D11 resource's Vulkan object, which DXVK keeps in place from then on. */
 	bool DescribeResource(IUnknown* a_object, DxvkOrgInteropResourceInfo& a_info);
@@ -75,6 +94,7 @@ private:
 	bool ResolveGuestDevice(Impl& a_state, struct DxvkOrgInteropDeviceInfo& a_info);
 	bool AdoptGuestDevice(Impl& a_state, const struct DxvkOrgInteropDeviceInfo& a_info);
 	bool MakeGraphHost(Impl& a_state);
+	void StartShaderCompiler(Impl& a_state);
 
 	std::unique_ptr<Impl> impl;
 	std::string disabledReason;

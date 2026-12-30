@@ -14,5 +14,7 @@ endforeach()
 add_subdirectory("${CMAKE_SOURCE_DIR}/cmake/render-graph" "${CMAKE_BINARY_DIR}/render-graph" EXCLUDE_FROM_ALL SYSTEM)
 target_link_libraries(${PROJECT_NAME} PRIVATE
     ORGModuleServices::ORGModuleServices ORGModuleServices::Host OpenRenderGraph::OpenRenderGraph BasicRHI::BasicRHI)
+# Dual-target shaders include ORGModuleServices/OrgResources.hlsli at runtime (package/Shaders/Common/OrgResources.hlsli).
+file(COPY "${CS_ORG_ROOT}/ORGModuleServices/shaders/OrgResources.hlsli" DESTINATION "${CMAKE_SOURCE_DIR}/package/Shaders/ORGModuleServices")
 target_compile_definitions(${PROJECT_NAME} PRIVATE CSX_RENDER_GRAPH_ENABLED)
 message(STATUS "Render graph: OpenRenderGraph from ${CS_ORG_ROOT}")

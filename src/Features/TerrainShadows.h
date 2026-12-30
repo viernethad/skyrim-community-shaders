@@ -3,6 +3,7 @@
 #include "Buffer.h"
 #include "Utils/LazyShader.h"
 #include <filesystem>
+#include <span>
 
 struct TerrainShadows : public Feature
 {
@@ -104,6 +105,7 @@ public:
 	void LoadHeightmap();
 	void Precompute();
 	bool UpdateShadow(bool a_refreshImmediately);
+	void DispatchShadowUpdate(ID3D11ComputeShader* a_program, std::span<const ShadowUpdateCB> a_dispatches, uint a_groups);
 
 	virtual void ReflectionsPrepass() override;
 

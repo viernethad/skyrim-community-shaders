@@ -3,6 +3,7 @@
 
 #	include "Globals.h"
 #	include "RenderGraph/Async/Lanes.h"
+#	include "RenderGraph/ProgramService.h"
 
 #	include <Render/Runtime/OpenRenderGraphSettings.h>
 #	include <rhi_feature_info.h>
@@ -209,7 +210,9 @@ bool RenderGraphRuntime::Initialize()
 	if (!ResolveGuestDevice(*state, info) || !AdoptGuestDevice(*state, info) || !MakeGraphHost(*state))
 		return false;
 	DxvkExports::Get().setDeviceTeardownCallback(&Impl::OnDxvkTeardown, nullptr);
+	StartShaderCompiler(*state);
 	impl = std::move(state);
+	RenderGraph::Programs::InstallEnvironment();
 	logger::info("[ORG] Render graph active on DXVK's Vulkan device");
 	return true;
 }
@@ -291,18 +294,46 @@ bool RenderGraphRuntime::MakeGraphHost(Impl& a_state)
 		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(Segment::Count); ++segment)
 			desc.epochOrder.push_back(segment);
 		a_state.host = std::make_unique<org::GraphHost>(std::move(desc));
+		a_state.host->SetRetiredCallback([self = &a_state](std::uint64_t a_submissions) { self->retiredSubmissions.store(a_submissions, std::memory_order_release); });
 	} catch (const std::exception& e) {
 		return Disable(fmt::format("graph host creation failed: {}", e.what()));
 	}
 	return true;
 }
 
-bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment)
+void RenderGraphRuntime::StartShaderCompiler(Impl& a_state)
+{
+	// Load DXC from beside the DXVK DLLs, not by name. Another dxcompiler.dll without SPIR-V may already be loaded.
+	wchar_t dxvkPath[MAX_PATH]{};
+	std::filesystem::path compilerDirectory;
+	if (::GetModuleFileNameW(::GetModuleHandleW(L"dxvk_d3d11.dll"), dxvkPath, MAX_PATH))
+		compilerDirectory = std::filesystem::path(dxvkPath).parent_path();
+	a_state.shaderCompiler = std::make_unique<org::services::ShaderCompiler>(std::filesystem::path{ L"Data/ShaderCache/RenderGraph" }, compilerDirectory);
+	logger::info("[ORG] Runtime SPIR-V compilation {}", a_state.shaderCompiler->Available() ? "available" : "unavailable (no dxcompiler.dll beside the DXVK DLLs)");
+	if (!a_state.shaderCompiler->Available())
+		a_state.shaderCompiler.reset();
+}
+
+org::services::ShaderCompiler* RenderGraphRuntime::ShaderCompiler() { return impl ? impl->shaderCompiler.get() : nullptr; }
+
+void RenderGraphRuntime::ReleaseAfterGpu(std::shared_ptr<const void> a_owner)
+{
+	if (IsActive())
+		impl->releases.emplace_back(impl->host->SubmissionsMade(), std::move(a_owner));
+}
+
+void RenderGraphRuntime::ReleaseAtShutdown(std::function<void()> a_release)
+{
+	if (IsActive())
+		impl->shutdownReleases.push_back(std::move(a_release));
+}
+
+bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_commit)
 {
 	if (!IsActive())
 		return false;
 	try {
-		impl->host->ExecuteFrame(nullptr, {}, static_cast<std::uint32_t>(a_segment));
+		impl->host->ExecuteFrame(nullptr, a_commit, static_cast<std::uint32_t>(a_segment));
 	} catch (const std::exception& e) {
 		logger::error("[ORG] Epoch {} failed: {}", static_cast<std::uint32_t>(a_segment), e.what());
 		Shutdown();
@@ -322,6 +353,7 @@ void RenderGraphRuntime::SealPresented()
 		return;
 	try {
 		impl->host->SealSubmitted();
+		std::erase_if(impl->releases, [retired = impl->retiredSubmissions.load(std::memory_order_acquire)](const auto& a_release) { return a_release.first <= retired; });
 	} catch (const std::exception& e) {
 		logger::error("[ORG] The frame could not be closed: {}", e.what());
 		Shutdown();
@@ -340,6 +372,8 @@ void RenderGraphRuntime::Shutdown()
 		return;
 	auto state = std::move(impl);
 	disabledReason = "shut down";
+	for (const auto& release : state->shutdownReleases)
+		release();
 	DxvkExports::Get().setDeviceTeardownCallback(nullptr, nullptr);
 	// Graph work in DXVK's stream must reach the queue before the host waits on its timelines.
 	// If DXVK dropped it the wait would never end, so leak the graph as at process exit.
@@ -352,6 +386,7 @@ void RenderGraphRuntime::Shutdown()
 	try {
 		// Waits only for the graph's own timelines, then releases every graph object.
 		state->host.reset();
+		state->releases.clear();
 		state->orgRuntime.reset();
 	} catch (const std::exception& e) {
 		logger::error("[ORG] Render graph shutdown failed: {}", e.what());
@@ -384,7 +419,10 @@ void RenderGraphRuntime::Shutdown() {}
 bool RenderGraphRuntime::IsActive() const { return false; }
 const std::string& RenderGraphRuntime::GetDisabledReason() const { return disabledReason; }
 org::GraphHost* RenderGraphRuntime::Host() { return nullptr; }
-bool RenderGraphRuntime::ExecuteEpoch(Segment) { return false; }
+bool RenderGraphRuntime::ExecuteEpoch(Segment, const std::function<void(org::RenderGraph&)>&) { return false; }
+void RenderGraphRuntime::ReleaseAfterGpu(std::shared_ptr<const void>) {}
+void RenderGraphRuntime::ReleaseAtShutdown(std::function<void()>) {}
+org::services::ShaderCompiler* RenderGraphRuntime::ShaderCompiler() { return nullptr; }
 void RenderGraphRuntime::SealPresented() {}
 bool RenderGraphRuntime::DescribeResource(IUnknown*, DxvkOrgInteropResourceInfo&) { return false; }
 #endif
