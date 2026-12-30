@@ -38,7 +38,11 @@ namespace RenderGraph
 	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Texture(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
 		bool a_unorderedAccess, const char* a_name);
 
-	/** @brief Imports the texture behind a view of a depth buffer, with a shader resource view of its depth. Null as above, or when the
-	*  texture is no typeless depth texture. */
+	/** @brief As ImportD3D11Texture, for a volume with one mip. */
+	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Volume(ID3D11Texture3D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
+		bool a_unorderedAccess, const char* a_name);
+
+	/** @brief Imports the texture behind a view of a depth buffer, with a shader resource view of its depth. An array is imported whole.
+	*  Null as above, or when the texture is no typeless depth texture. */
 	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Depth(ID3D11Texture2D* a_texture, const char* a_name);
 }

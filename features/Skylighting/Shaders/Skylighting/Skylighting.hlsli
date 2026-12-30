@@ -8,6 +8,13 @@
 #include "Common/Spherical Harmonics/SphericalHarmonics.hlsli"
 #include "Skylighting/RoofCoverage.hlsli"
 
+// A per-component choice: HLSL 2021 (DXC) takes no vector condition in ?:, and FXC has no select().
+#if defined(__hlsl_dx_compiler)
+#	define SKYLIGHTING_SELECT(c, a, b) select(c, a, b)
+#else
+#	define SKYLIGHTING_SELECT(c, a, b) ((c) ? (a) : (b))
+#endif
+
 namespace Skylighting
 {
 #if defined(SKYLIGHTING_PROBE_REGISTER)
@@ -49,7 +56,7 @@ namespace Skylighting
 	/** Wraps a probe index whose components are less than twice the dimensions. */
 	uint3 WrapProbeIndexOnce(uint3 index, uint3 arrayDims)
 	{
-		return index >= arrayDims ? index - arrayDims : index;
+		return SKYLIGHTING_SELECT(index >= arrayDims, index - arrayDims, index);
 	}
 
 	float3 GetArraySize(SharedData::SkylightingSettings params)

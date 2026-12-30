@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "Deferred.h"
+#include "Features/Skylighting/ORGSkylighting.h"
 #include "GpuPass.h"
 #include "ShaderCache.h"
 #include "State.h"
@@ -1024,6 +1025,7 @@ void Skylighting::SetupResources()
 		ResetSkylighting();
 		if (!probeUpdateCompute)
 			CompileComputeShaders();
+		ORGSkylighting::Get().Setup();
 	} catch (const std::exception&) {
 		// Keep sampling disabled until an explicit request retries the failed rebuild.
 		resourceRebuildFailed.store(true, std::memory_order_release);
@@ -1453,13 +1455,24 @@ void Skylighting::Prepass()
 				if (dispatchSliceCount > probeArrayDims[2])
 					dispatchSliceCount = probeArrayDims[2];
 
-				context->CSSetSamplers(0, (uint)samplers.size(), samplers.data());
-				context->CSSetShaderResources(0, (uint)srvs.size(), srvs.data());
-				context->CSSetUnorderedAccessViews(0, (uint)uavs.size(), uavs.data(), nullptr);
-				context->CSSetShader(probeUpdateCompute.get(), nullptr, 0);
-				{
-					CS_GPU_PASS("Skylighting::ProbeUpdate");
-					context->Dispatch((probeArrayDims[0] + 7u) >> 3, (probeArrayDims[1] + 7u) >> 3, dispatchSliceCount);
+				ORGSkylighting::Frame graphFrame{ .occlusion = srvs[0], .zenith = srvs[4], .cascades = cascadeDepthSRV, .volumes = uavs,
+					.groups = { (probeArrayDims[0] + 7u) >> 3, (probeArrayDims[1] + 7u) >> 3, dispatchSliceCount } };
+				if (shadowDataAvailable) {
+					const auto& light = globals::deferred->directionalShadowLightData;
+					static_assert(sizeof(graphFrame.shadows.shadowProj) == sizeof(light.ShadowProj));
+					std::memcpy(graphFrame.shadows.shadowProj, light.ShadowProj, sizeof(light.ShadowProj));
+					graphFrame.shadows.splitDistances[0] = light.EndSplitDistances.x;
+					graphFrame.shadows.splitDistances[1] = light.EndSplitDistances.y;
+					graphFrame.shadows.splitDistances[2] = light.StartSplitDistances.x;
+					graphFrame.shadows.splitDistances[3] = light.StartSplitDistances.y;
+				}
+				CS_GPU_PASS("Skylighting::ProbeUpdate");
+				if (!ORGSkylighting::Get().Update(graphFrame)) {
+					context->CSSetSamplers(0, (uint)samplers.size(), samplers.data());
+					context->CSSetShaderResources(0, (uint)srvs.size(), srvs.data());
+					context->CSSetUnorderedAccessViews(0, (uint)uavs.size(), uavs.data(), nullptr);
+					context->CSSetShader(probeUpdateCompute.get(), nullptr, 0);
+					context->Dispatch(graphFrame.groups[0], graphFrame.groups[1], graphFrame.groups[2]);
 				}
 				// Buffer publication can repeat or outlive a skipped dispatch.
 				lastProbeUpdateCapture = frameCount;

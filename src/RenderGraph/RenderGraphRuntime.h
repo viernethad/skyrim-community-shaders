@@ -40,6 +40,7 @@ public:
 	enum class Segment : std::uint32_t
 	{
 		TerrainShadows,      // ORGTerrainShadows, in the feature's EarlyPrepass
+		Skylighting,         // ORGSkylighting, in the feature's Prepass
 		ImageBasedLighting,  // ORGIBL, in the feature's Prepass
 		ScreenSpaceShadows,  // ORGScreenSpaceShadows, in the feature's Prepass
 		SelfTest,            // RenderGraph::Testing::GraphSelfTest, before Present

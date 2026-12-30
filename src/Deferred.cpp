@@ -573,6 +573,7 @@ void Deferred::CopyShadowLightData()
 		probe.Mapped(result);
 		DX::ThrowIfFailed(result);
 		probe.Measure(Detail::ShadowPhase::Copy, [&] { memcpy(mapped.pData, &dd, sizeof(dd)); });
+		directionalShadowLightData = dd;
 		probe.Measure(Detail::ShadowPhase::Unmap, [&] { context->Unmap(directionalShadowLights->resource.get(), 0); });
 		ID3D11ShaderResourceView* srv = directionalShadowLights->srv.get();
 		probe.Measure(Detail::ShadowPhase::Bind, [&] { context->PSSetShaderResources(98, 1, &srv); });

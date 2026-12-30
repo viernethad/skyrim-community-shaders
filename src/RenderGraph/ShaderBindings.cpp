@@ -11,18 +11,20 @@
 
 namespace ShaderBindings
 {
-	org::OwnedDescriptorBinding Sampler(SamplerPreset a_preset)
+	org::OwnedDescriptorBinding CreateSampler(const rhi::SamplerDesc& a_desc)
 	{
 		auto& runtime = RenderGraphRuntime::Get();
 		if (!runtime.IsActive())
 			return {};
 		try {
 			const auto service = org::host::GetRuntime(*runtime.Host()).Descriptors();
-			return service ? service->CreateOwnedSampler(runtime.DeviceOwner(), SamplerDescOf(a_preset)) : org::OwnedDescriptorBinding{};
+			return service ? service->CreateOwnedSampler(runtime.DeviceOwner(), a_desc) : org::OwnedDescriptorBinding{};
 		} catch (const std::exception& e) {
 			logger::error("[ORG] A sampler could not be created: {}", e.what());
 			return {};
 		}
 	}
+
+	org::OwnedDescriptorBinding Sampler(SamplerPreset a_preset) { return CreateSampler(SamplerDescOf(a_preset)); }
 }
 #endif

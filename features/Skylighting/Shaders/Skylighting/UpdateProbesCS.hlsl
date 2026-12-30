@@ -1,10 +1,33 @@
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+// The part of DirectionalShadowLightData this shader reads, as float4 columns so that no load depends on matrix packing.
+// Must match ORGSkylighting::Shadows.
+struct UpdateProbesShadows
+{
+	float4 ShadowProj[8];
+	float4 SplitDistances;  // xy: end, zw: start
+};
+
+// The shared constant buffers' handles, the textures' and the sampler's, then the latch region of the shadow data.
+#	define UPDATE_PROBES_RESOURCES(X)                           \
+		X(SHARED, ConstantBuffer, Shared, 0)                     \
+		X(SRV, Texture2D<unorm float>, srcOcclusionDepth, 0)     \
+		X(SRV, Texture2DArray<float4>, ESRAMShadow, 3)           \
+		X(SRV, Texture2D<float>, srcZenithDepth, 4)              \
+		X(UAV, RWTexture3D<sh2>, outProbeArray, 0)               \
+		X(UAV, RWTexture3D<uint>, outAccumFramesArray, 1)        \
+		X(UAV, RWTexture3D<uint>, outShadowBitmask, 2)           \
+		X(UAV, RWTexture3D<float>, outShadowVisibility, 3)       \
+		X(SAMPLER, SamplerComparisonState, comparisonSampler, 0) \
+		X(LATCH, UpdateProbesShadows, Shadows, 0)
+ORG_PUSH_BLOCK(UPDATE_PROBES_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/FrameBuffer.hlsli"
 #include "Common/Math.hlsli"
 #include "Skylighting/Skylighting.hlsli"
-
-Texture2D<unorm float> srcOcclusionDepth : register(t0);
-Texture2DArray<float4> ESRAMShadow : register(t3);
-Texture2D<float> srcZenithDepth : register(t4);
 
 struct DirectionalShadowLightData
 {
@@ -13,6 +36,23 @@ struct DirectionalShadowLightData
 	float2 EndSplitDistances;
 	float2 StartSplitDistances;
 };
+#if defined(CS_ORG_BINDLESS)
+UPDATE_PROBES_RESOURCES(ORG_RESOURCE)
+
+DirectionalShadowLightData GetDirectionalShadowLight()
+{
+	DirectionalShadowLightData light = (DirectionalShadowLightData)0;
+	light.ShadowProj[0] = transpose(float4x4(Shadows.ShadowProj[0], Shadows.ShadowProj[1], Shadows.ShadowProj[2], Shadows.ShadowProj[3]));
+	light.ShadowProj[1] = transpose(float4x4(Shadows.ShadowProj[4], Shadows.ShadowProj[5], Shadows.ShadowProj[6], Shadows.ShadowProj[7]));
+	light.EndSplitDistances = Shadows.SplitDistances.xy;
+	light.StartSplitDistances = Shadows.SplitDistances.zw;
+	return light;
+}
+#else
+Texture2D<unorm float> srcOcclusionDepth : register(t0);
+Texture2DArray<float4> ESRAMShadow : register(t3);
+Texture2D<float> srcZenithDepth : register(t4);
+
 StructuredBuffer<DirectionalShadowLightData> DirectionalShadowLights : register(t2);
 
 RWTexture3D<sh2> outProbeArray : register(u0);
@@ -21,6 +61,9 @@ RWTexture3D<uint> outShadowBitmask : register(u2);
 RWTexture3D<float> outShadowVisibility : register(u3);
 
 SamplerComparisonState comparisonSampler : register(s0);
+
+DirectionalShadowLightData GetDirectionalShadowLight() { return DirectionalShadowLights[0]; }
+#endif
 
 static const float3 noise3D[32] = {
 	float3(0.247, -0.583, 0.891),
@@ -120,7 +163,7 @@ static const float3 noise3D[32] = {
 		}
 
 		if (onScreen) {
-			DirectionalShadowLightData shadowData = DirectionalShadowLights[0];
+			DirectionalShadowLightData shadowData = GetDirectionalShadowLight();
 			float3 jitteredMS = cellCentreMS + noise3D[shadowSampleIndex] * 128;
 			// Rejected jitter positions must not pin a boundary probe to one sample forever.
 			shadowSampleIndex = (shadowSampleIndex + 1u) & 31u;

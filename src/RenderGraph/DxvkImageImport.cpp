@@ -98,6 +98,28 @@ namespace RenderGraph
 		return ImportDxvkTexture(runtime.Device(), image, desc, a_name);
 	}
 
+	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Volume(ID3D11Texture3D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
+		bool a_unorderedAccess, const char* a_name)
+	{
+		auto& runtime = RenderGraphRuntime::Get();
+		DxvkOrgInteropResourceInfo info{};
+		if (!a_texture || a_format == rhi::Format::Unknown || !runtime.DescribeResource(a_texture, info))
+			return nullptr;
+		D3D11_TEXTURE3D_DESC textureDesc{};
+		a_texture->GetDesc(&textureDesc);
+		if (textureDesc.MipLevels != 1)
+			return nullptr;
+		org::TextureDescription desc{};
+		desc.type = rhi::ResourceType::Texture3D;
+		desc.imageDimensions.push_back({ textureDesc.Width, textureDesc.Height });
+		desc.depth = textureDesc.Depth;
+		desc.channels = a_channels;
+		desc.format = a_format;
+		desc.hasSRV = true;
+		desc.hasUAV = a_unorderedAccess;
+		return ImportDxvkTexture(runtime.Device(), info.image, desc, a_name);
+	}
+
 	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Depth(ID3D11Texture2D* a_texture, const char* a_name)
 	{
 		auto& runtime = RenderGraphRuntime::Get();
@@ -107,11 +129,13 @@ namespace RenderGraph
 		D3D11_TEXTURE2D_DESC textureDesc{};
 		a_texture->GetDesc(&textureDesc);
 		const auto formats = DxgiFormats::DepthFormatsOf(textureDesc.Format);
-		if (formats.dsv == DXGI_FORMAT_UNKNOWN || textureDesc.ArraySize != 1 || textureDesc.SampleDesc.Count != 1)
+		if (formats.dsv == DXGI_FORMAT_UNKNOWN || textureDesc.MipLevels != 1 || textureDesc.SampleDesc.Count != 1)
 			return nullptr;
 		org::TextureDescription desc{};
 		desc.imageDimensions.push_back({ textureDesc.Width, textureDesc.Height });
 		desc.channels = 1;
+		desc.arraySize = textureDesc.ArraySize;
+		desc.isArray = desc.arraySize > 1;
 		// CS's DescribeDepth: the image has the depth format, and its shader resource view the format that reads the depth.
 		desc.format = rhi::helpers::ToRHI(formats.dsv);
 		desc.hasDSV = true;

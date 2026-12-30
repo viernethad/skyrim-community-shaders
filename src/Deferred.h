@@ -97,6 +97,8 @@ public:
 	Util::LazyShader<ID3D11ComputeShader> copyShadowCS;
 	Buffer* perShadow = nullptr;
 	Buffer* directionalShadowLights = nullptr;
+	/** @brief What directionalShadowLights holds. */
+	DirectionalShadowLightData directionalShadowLightData{};
 	ID3D11ShaderResourceView* shadowView = nullptr;
 
 private:
