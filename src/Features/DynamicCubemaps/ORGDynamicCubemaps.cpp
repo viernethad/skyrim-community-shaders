@@ -33,14 +33,27 @@
 
 namespace
 {
-	constexpr const char* kClientId = "cs.dyncubemaps";
 	constexpr const char* kDetectShader = "DynamicCubemaps/DetectCaptureLightingCS.hlsl";
 	constexpr const char* kUpdateShader = "DynamicCubemaps/UpdateCubemapCS.hlsl";
 	constexpr const char* kInferShader = "DynamicCubemaps/InferCubemapCS.hlsl";
 	constexpr const char* kIrradianceShader = "DynamicCubemaps/SpecularIrradianceCS.hlsl";
 	constexpr const char* kEncodeShader = "DynamicCubemaps/BC6HEncodeCS.hlsl";
 	constexpr const char* kPublishShader = "DynamicCubemaps/PublishCubemapCS.hlsl";
-	constexpr auto kSegment = RenderGraphRuntime::Segment::DynamicCubemaps;
+	using Task = ORGDynamicCubemaps::Task;
+	constexpr std::array kTasks{ Task::Capture, Task::Infer, Task::Irradiance, Task::Compress };
+
+	/**
+	 * @brief Each task has a graph of its own. CS has all passes in one, as it runs them in one frame. Here a frame runs one task, and the
+	 * passes of the others would still cost their barriers: about 45 us a frame on the GPU.
+	 */
+	constexpr RenderGraphRuntime::Segment SegmentOf(Task a_task)
+	{
+		using enum RenderGraphRuntime::Segment;
+		constexpr std::array segments{ DynamicCubemapsCapture, DynamicCubemapsInfer, DynamicCubemapsIrradiance, DynamicCubemapsCompress };
+		return segments[static_cast<std::size_t>(a_task)];
+	}
+	std::string ClientIdOf(Task a_task) { return fmt::format("cs.dyncubemaps.{}", static_cast<std::uint32_t>(a_task)); }
+	constexpr bool ReadsSharedConstants(Task a_task) { return a_task != Task::Compress; }
 
 	// DynamicCubemaps::kMaxCubemapMipLevels: 256 x 256 down to 1 x 1.
 	constexpr std::uint32_t kMaxMips = 9;
@@ -210,7 +223,8 @@ namespace
 		std::shared_ptr<const org::LatchBlock> latch;
 		std::vector<Use> uses;
 		std::vector<Dispatch> dispatches;
-		bool shared = false;
+		/** @brief Whose shared constants the shaders read, if any. */
+		std::optional<RenderGraphRuntime::Segment> shared;
 	};
 
 	struct GatedBindings
@@ -237,7 +251,7 @@ namespace
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			GatedBindings bindings;
 			if (plan->shared)
-				bindings.shared = SharedConstants::Declare(a_builder, kSegment);
+				bindings.shared = SharedConstants::Declare(a_builder, *plan->shared);
 			const auto declare = [&]<class DeclaredView>(const Use& a_use, auto&& a_access) {
 				std::vector<DeclaredView> views;
 				for (const auto& view : a_use.views)
@@ -411,9 +425,16 @@ namespace
 		std::array<Cubemap, 2> cubemaps;
 		std::shared_ptr<org::ExternalTextureResource> inferred, filtered, engineReflections, defaultCubemap, depth, scene;
 		/** @brief Every resource with its name on the graph. */
-		std::vector<std::pair<std::string, std::shared_ptr<org::Resource>>> resources;
+		struct NamedResource
+		{
+			std::string name;
+			std::shared_ptr<org::Resource> resource;
+			/** @brief The only task that uses it. None: every graph may. */
+			std::optional<Task> task;
+		};
+		std::vector<NamedResource> resources;
 
-		std::shared_ptr<Plan> MakePlan(bool a_shared) const
+		std::shared_ptr<Plan> MakePlan(std::optional<RenderGraphRuntime::Segment> a_shared = {}) const
 		{
 			auto plan = std::make_shared<Plan>();
 			plan->latch = owned->latch;
@@ -423,7 +444,7 @@ namespace
 
 		std::shared_ptr<const Plan> CapturePlan() const
 		{
-			auto plan = MakePlan(true);
+			auto plan = MakePlan(SegmentOf(Task::Capture));
 			for (const auto& cubemap : cubemaps)
 				for (const auto& texture : { cubemap.capture, cubemap.raw, cubemap.position })
 					plan->uses.push_back({ texture, true, { { kUavArray, 0 } } });
@@ -442,7 +463,7 @@ namespace
 
 		std::shared_ptr<const Plan> InferPlan() const
 		{
-			auto plan = MakePlan(true);
+			auto plan = MakePlan(SegmentOf(Task::Infer));
 			// Cube views of every mip.
 			for (const auto& texture : { cubemaps[0].capture, cubemaps[1].capture, engineReflections, defaultCubemap })
 				plan->uses.push_back({ texture, false });
@@ -456,7 +477,7 @@ namespace
 
 		std::shared_ptr<const Plan> IrradiancePlan() const
 		{
-			auto plan = MakePlan(true);
+			auto plan = MakePlan(SegmentOf(Task::Irradiance));
 			plan->uses.push_back({ inferred, false });
 			Use output{ filtered, true, {} };
 			for (std::uint32_t mip = 1; mip < owned->mips; ++mip)
@@ -474,7 +495,7 @@ namespace
 
 		std::shared_ptr<const Plan> EncodePlan() const
 		{
-			auto plan = MakePlan(false);
+			auto plan = MakePlan();
 			// The shader loads the mip itself.
 			plan->uses.push_back({ filtered, false, { { kSrvArray, 0 } } });
 			for (const auto& texture : owned->blocks)
@@ -490,7 +511,7 @@ namespace
 		/** @brief The D3D11 path's CopyResource. */
 		std::shared_ptr<const Plan> PublishPlan() const
 		{
-			auto plan = MakePlan(false);
+			auto plan = MakePlan();
 			const auto useMips = [&](const std::shared_ptr<org::ExternalTextureResource>& a_texture, bool a_write) {
 				Use use{ a_texture, a_write, {} };
 				for (std::uint32_t mip = 0; mip < owned->mips; ++mip)
@@ -522,7 +543,7 @@ namespace
 		 */
 		std::shared_ptr<const Plan> ChainTopPlan() const
 		{
-			auto plan = MakePlan(false);
+			auto plan = MakePlan();
 			// Its mip 0 is the inferred cubemap's by now, and it has a view as an array.
 			plan->uses.push_back({ filtered, false, { { kSrvArray, 0 } } });
 			plan->uses.push_back({ owned->inferredChain, true, { { kUavArray, 0 } } });
@@ -532,7 +553,7 @@ namespace
 
 		std::shared_ptr<const Plan> InferredMipsPlan() const
 		{
-			auto plan = MakePlan(false);
+			auto plan = MakePlan();
 			Use source{ owned->inferredChain, false, {} }, target{ inferred, true, {} };
 			for (std::uint32_t mip = 1; mip < owned->mips; ++mip) {
 				source.views.push_back({ kSrvArray, mip });
@@ -564,14 +585,16 @@ namespace
 	class Extension final : public org::RenderGraph::IRenderGraphExtension
 	{
 	public:
-		explicit Extension(std::shared_ptr<const Spec> a_spec) :
-			spec(std::move(a_spec)) {}
+		Extension(std::shared_ptr<const Spec> a_spec, Task a_task) :
+			spec(std::move(a_spec)), task(a_task) {}
 
 		void PrepareForBuild(org::RenderGraph& a_graph) override
 		{
-			SharedConstants::Register(a_graph, kSegment);
-			for (const auto& [name, resource] : spec->resources)
-				a_graph.RegisterResource(org::ResourceIdentifier(name), resource);
+			if (ReadsSharedConstants(task))
+				SharedConstants::Register(a_graph, SegmentOf(task));
+			for (const auto& [name, resource, owner] : spec->resources)
+				if (!owner || owner == task)
+					a_graph.RegisterResource(org::ResourceIdentifier(name), resource);
 		}
 
 		void GatherStructuralPasses(org::RenderGraph&, std::vector<org::RenderGraph::ExternalPassDesc>& a_passes) override
@@ -583,24 +606,36 @@ namespace
 			};
 			const auto compute = [&](const char* a_name, std::shared_ptr<const Plan> a_plan) { add(a_name, std::make_shared<GatedComputePass>(std::move(a_plan))); };
 			const auto copy = [&](const char* a_name, std::shared_ptr<const CopyPlan> a_plan) { add(a_name, std::make_shared<CopyPass>(std::move(a_plan))); };
-			add("cs.dyncubemaps.shared-constants", SharedConstants::MakeUploadPass(kSegment));
-			compute("cs.dyncubemaps.capture", spec->CapturePlan());
-			add("cs.dyncubemaps.capture-mips", spec->MipsPass(spec->cubemaps[0].capture, offsetof(FrameLatch, captureMips[0])));
-			add("cs.dyncubemaps.capture-mips-reflections", spec->MipsPass(spec->cubemaps[1].capture, offsetof(FrameLatch, captureMips[1])));
-			compute("cs.dyncubemaps.infer", spec->InferPlan());
-			copy("cs.dyncubemaps.filtered-mip0", spec->FilteredMipZeroPlan());
-			compute("cs.dyncubemaps.inferred-chain", spec->ChainTopPlan());
-			add("cs.dyncubemaps.inferred-chain-mips", spec->MipsPass(spec->owned->inferredChain, offsetof(FrameLatch, chainMips)));
-			compute("cs.dyncubemaps.inferred-mips", spec->InferredMipsPlan());
-			compute("cs.dyncubemaps.irradiance", spec->IrradiancePlan());
-			compute("cs.dyncubemaps.encode", spec->EncodePlan());
-			copy("cs.dyncubemaps.bc6h", spec->BC6HPlan(0));
-			copy("cs.dyncubemaps.bc6h-reflections", spec->BC6HPlan(1));
-			compute("cs.dyncubemaps.publish", spec->PublishPlan());
+			if (ReadsSharedConstants(task))
+				add("cs.dyncubemaps.shared-constants", SharedConstants::MakeUploadPass(SegmentOf(task)));
+			switch (task) {
+			case Task::Capture:
+				compute("cs.dyncubemaps.capture", spec->CapturePlan());
+				break;
+			case Task::Infer:
+				add("cs.dyncubemaps.capture-mips", spec->MipsPass(spec->cubemaps[0].capture, offsetof(FrameLatch, captureMips[0])));
+				add("cs.dyncubemaps.capture-mips-reflections", spec->MipsPass(spec->cubemaps[1].capture, offsetof(FrameLatch, captureMips[1])));
+				compute("cs.dyncubemaps.infer", spec->InferPlan());
+				break;
+			case Task::Irradiance:
+				copy("cs.dyncubemaps.filtered-mip0", spec->FilteredMipZeroPlan());
+				compute("cs.dyncubemaps.inferred-chain", spec->ChainTopPlan());
+				add("cs.dyncubemaps.inferred-chain-mips", spec->MipsPass(spec->owned->inferredChain, offsetof(FrameLatch, chainMips)));
+				compute("cs.dyncubemaps.inferred-mips", spec->InferredMipsPlan());
+				compute("cs.dyncubemaps.irradiance", spec->IrradiancePlan());
+				break;
+			case Task::Compress:
+				compute("cs.dyncubemaps.encode", spec->EncodePlan());
+				copy("cs.dyncubemaps.bc6h", spec->BC6HPlan(0));
+				copy("cs.dyncubemaps.bc6h-reflections", spec->BC6HPlan(1));
+				compute("cs.dyncubemaps.publish", spec->PublishPlan());
+				break;
+			}
 		}
 
 	private:
 		std::shared_ptr<const Spec> spec;
+		Task task;
 	};
 
 	winrt::com_ptr<ID3D11Texture2D> TextureOf(ID3D11ShaderResourceView* a_view, DXGI_FORMAT* a_format = nullptr)
@@ -681,7 +716,8 @@ struct ORGDynamicCubemaps::Impl
 	{
 		auto& runtime = RenderGraphRuntime::Get();
 		if (current) {
-			runtime.Host()->RemoveExtension(kClientId);
+			for (const auto task : kTasks)
+				runtime.Host()->RemoveExtension(ClientIdOf(task));
 			runtime.ReleaseAfterGpu(std::exchange(current, nullptr));
 		}
 		D3D11_TEXTURE2D_DESC shape{};
@@ -709,7 +745,7 @@ struct ORGDynamicCubemaps::Impl
 				logger::warn("[ORG] Dynamic Cubemaps: {} could not be put on the graph; the update stays on D3D11", a_name);
 				complete = false;
 			}
-			spec->resources.emplace_back(std::move(a_name), a_texture);
+			spec->resources.push_back({ std::move(a_name), a_texture, std::nullopt });
 			return a_texture;
 		};
 		const auto import = [&](const auto& a_texture, rhi::Format a_format, bool a_unorderedAccess, const std::string& a_name) {
@@ -734,13 +770,14 @@ struct ORGDynamicCubemaps::Impl
 		spec->depth = keep("DynamicCubemaps::Depth", RenderGraph::ImportD3D11Depth(inputs.depth.get(), "DynamicCubemaps::Depth"));
 		if (!complete)
 			return;
-		spec->resources.emplace_back("DynamicCubemaps::CaptureLightingState", owned->lightingState);
+		spec->resources.push_back({ "DynamicCubemaps::CaptureLightingState", owned->lightingState, Task::Capture });
 		for (std::uint32_t mip = 0; mip < owned->mips; ++mip)
-			spec->resources.emplace_back(fmt::format("DynamicCubemaps::BC6HBlocks mip{}", mip), owned->blocks[mip]);
-		spec->resources.emplace_back("DynamicCubemaps::EnvInferredChain", owned->inferredChain);
+			spec->resources.push_back({ fmt::format("DynamicCubemaps::BC6HBlocks mip{}", mip), owned->blocks[mip], Task::Compress });
+		spec->resources.push_back({ "DynamicCubemaps::EnvInferredChain", owned->inferredChain, Task::Irradiance });
 
-		runtime.Host()->AddExtension(kClientId, [weak = std::weak_ptr<const Spec>(spec)] { return std::make_unique<Extension>(weak.lock()); },
-			{ static_cast<std::uint32_t>(kSegment) });
+		for (const auto task : kTasks)
+			runtime.Host()->AddExtension(ClientIdOf(task), [weak = std::weak_ptr<const Spec>(spec), task] { return std::make_unique<Extension>(weak.lock(), task); },
+				{ static_cast<std::uint32_t>(SegmentOf(task)) });
 		current = std::move(spec);
 		logger::info("[ORG] Dynamic Cubemaps: the update is on the graph ({}x{}, {} mips)", owned->size, owned->size, owned->mips);
 	}
@@ -851,8 +888,9 @@ bool ORGDynamicCubemaps::Run(const Textures& a_textures, const Step& a_step)
 	}
 	if (!impl->current)
 		return false;
-	const bool ran = runtime.ExecuteEpoch(kSegment, [&](org::RenderGraph&) {
-		SharedConstants::Commit(kSegment);
+	const bool ran = runtime.ExecuteEpoch(SegmentOf(a_step.task), [&](org::RenderGraph&) {
+		if (ReadsSharedConstants(a_step.task))
+			SharedConstants::Commit(SegmentOf(a_step.task));
 		impl->Commit(a_step);
 	});
 	if (ran && a_step.task == Task::Capture)

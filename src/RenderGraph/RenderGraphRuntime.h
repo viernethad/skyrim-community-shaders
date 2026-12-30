@@ -43,7 +43,11 @@ public:
 		Skylighting,         // ORGSkylighting, in the feature's Prepass
 		ImageBasedLighting,  // ORGIBL, in the feature's Prepass
 		ScreenSpaceShadows,  // ORGScreenSpaceShadows, in the feature's Prepass
-		DynamicCubemaps,     // ORGDynamicCubemaps, one task of the feature's cycle in Deferred's composite
+		// ORGDynamicCubemaps, in Deferred's composite: a frame runs one task of the feature's cycle.
+		DynamicCubemapsCapture,
+		DynamicCubemapsInfer,
+		DynamicCubemapsIrradiance,
+		DynamicCubemapsCompress,
 		SelfTest,            // RenderGraph::Testing::GraphSelfTest, before Present
 		Count
 	};
