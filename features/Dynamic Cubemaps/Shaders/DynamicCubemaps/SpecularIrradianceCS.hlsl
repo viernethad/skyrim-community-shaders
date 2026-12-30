@@ -4,6 +4,25 @@
 // Pre-filters environment cube map using GGX NDF importance sampling.
 // Part of specular IBL split-sum approximation.
 
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+struct SpecularMapFilterConstants
+{
+	float roughness;
+};
+
+// The mip's roughness is pushed with its dispatch.
+#	define SPECULAR_IRRADIANCE_RESOURCES(X)               \
+		X(SHARED, ConstantBuffer, Shared, 0)               \
+		X(SRV, TextureCube, inputTexture, 0)               \
+		X(UAV, RWTexture2DArray<float4>, outputTexture, 0) \
+		X(SAMPLER, SamplerState, linear_wrap_sampler, 0)   \
+		X(PUSH, SpecularMapFilterConstants, FilterSettings, 0)
+ORG_PUSH_BLOCK(SPECULAR_IRRADIANCE_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/Color.hlsli"
 #include "Common/Math.hlsli"
 #include "DynamicCubemaps/CubemapCommon.hlsli"
@@ -13,6 +32,11 @@ static const float Epsilon = 0.00001;
 static const uint NumSamples = 16;
 static const float InvNumSamples = 1.0 / float(NumSamples);
 
+#if defined(CS_ORG_BINDLESS)
+SPECULAR_IRRADIANCE_RESOURCES(ORG_RESOURCE)
+
+static const float roughness = FilterSettings.roughness;
+#else
 cbuffer SpecularMapFilterSettings : register(b0)
 {
 	float roughness;
@@ -22,6 +46,7 @@ TextureCube inputTexture : register(t0);
 RWTexture2DArray<float4> outputTexture : register(u0);
 
 SamplerState linear_wrap_sampler : register(s0);
+#endif
 
 // Compute Van der Corput radical inverse
 // See: http://holger.dammertz.org/stuff/notes_HammersleyOnHemisphere.html

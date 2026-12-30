@@ -1,6 +1,41 @@
 #ifndef DYNAMIC_CUBEMAPS_CAPTURE_COMMON_HLSLI
 #define DYNAMIC_CUBEMAPS_CAPTURE_COMMON_HLSLI
 
+struct CaptureLightingState
+{
+	float ReferenceLuminance;
+	uint PendingResetMask;
+	uint Reset;
+	uint Initialized;
+};
+
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+// Must match ORGDynamicCubemaps::CaptureConstants.
+struct UpdateCubemapConstants
+{
+	float3 CameraPosAdjustDelta;
+	uint CaptureFlags;
+	uint CaptureIndex;
+	float CaptureDeltaTime;
+	uint ResetCapture;
+	uint CapturePadding;
+};
+
+#	define CAPTURE_RESOURCES(X)                                           \
+		X(SHARED, ConstantBuffer, Shared, 0)                               \
+		X(UAV, RWTexture2DArray<float4>, DynamicCubemap, 0)                \
+		X(UAV, RWTexture2DArray<float4>, DynamicCubemapRaw, 1)             \
+		X(UAV, RWTexture2DArray<float4>, DynamicCubemapPosition, 2)        \
+		X(UAV, RWStructuredBuffer<CaptureLightingState>, LightingState, 3) \
+		X(SRV, Texture2D<float>, DepthTexture, 0)                          \
+		X(SRV, Texture2D<float4>, ColorTexture, 1)                         \
+		X(LATCH, UpdateCubemapConstants, UpdateData, 0)
+ORG_PUSH_BLOCK(CAPTURE_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/ReverseZ.hlsli"
 #include "DynamicCubemaps/CubemapCommon.hlsli"
 
@@ -10,17 +45,18 @@
 #include "Common/SharedData.hlsli"
 #include "Common/VR.hlsli"
 
+#if defined(CS_ORG_BINDLESS)
+CAPTURE_RESOURCES(ORG_RESOURCE)
+
+static const float3 CameraPosAdjustDelta = UpdateData.CameraPosAdjustDelta;
+static const uint CaptureFlags = UpdateData.CaptureFlags;
+static const uint CaptureIndex = UpdateData.CaptureIndex;
+static const float CaptureDeltaTime = UpdateData.CaptureDeltaTime;
+static const uint ResetCapture = UpdateData.ResetCapture;
+#else
 RWTexture2DArray<float4> DynamicCubemap : register(u0);
 RWTexture2DArray<float4> DynamicCubemapRaw : register(u1);
 RWTexture2DArray<float4> DynamicCubemapPosition : register(u2);
-
-struct CaptureLightingState
-{
-	float ReferenceLuminance;
-	uint PendingResetMask;
-	uint Reset;
-	uint Initialized;
-};
 
 RWStructuredBuffer<CaptureLightingState> LightingState : register(u3);
 Texture2D<float> DepthTexture : register(t0);
@@ -35,6 +71,7 @@ cbuffer UpdateData : register(b0)
 	uint ResetCapture;
 	uint CapturePadding;
 }
+#endif
 
 static const float CaptureHistoryLifetime = 30.0;
 

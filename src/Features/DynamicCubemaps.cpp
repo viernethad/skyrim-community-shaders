@@ -1,4 +1,5 @@
 #include "DynamicCubemaps.h"
+#include "DynamicCubemaps/ORGDynamicCubemaps.h"
 #include "Menu/SettingsPage.h"
 #include "Utils/UI.h"
 
@@ -509,6 +510,25 @@ ID3D11ComputeShader* DynamicCubemaps::GetComputeShaderBC6HEncode()
 		"DynamicCubemaps::BC6HEncodeCS");
 }
 
+static bool RunOnGraph(const DynamicCubemaps& a_feature, ORGDynamicCubemaps::Step a_step)
+{
+	const auto textureOf = [](const auto& a_texture) { return a_texture ? a_texture->resource.get() : nullptr; };
+	auto& engineReflections = globals::game::renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
+	a_step.fakeReflections = a_feature.fakeReflections;
+	return ORGDynamicCubemaps::Get().Run(
+		{ .cubemaps = { {
+			  { textureOf(a_feature.envCaptureTexture), textureOf(a_feature.envCaptureRawTexture), textureOf(a_feature.envCapturePositionTexture),
+				  textureOf(a_feature.envTexture), textureOf(a_feature.envTextureBC6H) },
+			  { textureOf(a_feature.envCaptureReflectionsTexture), textureOf(a_feature.envCaptureRawReflectionsTexture),
+				  textureOf(a_feature.envCapturePositionReflectionsTexture), textureOf(a_feature.envReflectionsTexture), textureOf(a_feature.envReflectionsTextureBC6H) },
+		  } },
+			.inferred = textureOf(a_feature.envInferredTexture),
+			.filtered = textureOf(a_feature.envFilteredTexture),
+			.engineReflections = REX::W32::AsReal(engineReflections.SRV),
+			.defaultCubemap = a_feature.defaultCubemap },
+		a_step);
+}
+
 bool DynamicCubemaps::UpdateCubemapCapture(bool a_reflections, ID3D11ShaderResourceView* a_scene, void (*a_beforeMainRead)(void*), void* a_context)
 {
 	auto renderer = globals::game::renderer;
@@ -564,19 +584,24 @@ bool DynamicCubemaps::UpdateCubemapCapture(bool a_reflections, ID3D11ShaderResou
 		captureLightingState->UAV()
 	};
 	ID3D11Buffer* buffer = updateCubemapCB->CB();
-	context->CSSetShaderResources(0, 2, srvs);
-	context->CSSetUnorderedAccessViews(0, 4, uavs, nullptr);
-	context->CSSetConstantBuffers(0, 1, &buffer);
+	ORGDynamicCubemaps::Step step{ .task = ORGDynamicCubemaps::Task::Capture, .reflections = a_reflections, .depth = srvs[0], .scene = a_scene };
+	static_assert(sizeof(step.constants) == sizeof(updateData));
+	std::memcpy(&step.constants, &updateData, sizeof(updateData));
+	if (!RunOnGraph(*this, step)) {
+		context->CSSetShaderResources(0, 2, srvs);
+		context->CSSetUnorderedAccessViews(0, 4, uavs, nullptr);
+		context->CSSetConstantBuffers(0, 1, &buffer);
 
-	context->CSSetShader(detector, nullptr, 0);
-	{
-		CS_GPU_PASS_SELECT(a_reflections, "DynamicCubemaps::DetectLightingReflections", "DynamicCubemaps::DetectLighting");
-		context->Dispatch(1, 1, 1);
-	}
-	context->CSSetShader(shader, nullptr, 0);
-	{
-		CS_GPU_PASS_SELECT(a_reflections, "DynamicCubemaps::CaptureReflections", "DynamicCubemaps::Capture");
-		context->Dispatch((envCaptureTexture->desc.Width + 7u) / 8u, (envCaptureTexture->desc.Height + 7u) / 8u, 6);
+		context->CSSetShader(detector, nullptr, 0);
+		{
+			CS_GPU_PASS_SELECT(a_reflections, "DynamicCubemaps::DetectLightingReflections", "DynamicCubemaps::DetectLighting");
+			context->Dispatch(1, 1, 1);
+		}
+		context->CSSetShader(shader, nullptr, 0);
+		{
+			CS_GPU_PASS_SELECT(a_reflections, "DynamicCubemaps::CaptureReflections", "DynamicCubemaps::Capture");
+			context->Dispatch((envCaptureTexture->desc.Width + 7u) / 8u, (envCaptureTexture->desc.Height + 7u) / 8u, 6);
+		}
 	}
 	previousCaptureAnchor[index] = currentCaptureAnchor;
 	previousCaptureTime[index] = captureTime;
@@ -593,6 +618,9 @@ bool DynamicCubemaps::Inferrence(bool a_reflections)
 	                   GetComputeShaderInferrence();
 	if (!shader)
 		return false;
+
+	if (RunOnGraph(*this, { .task = ORGDynamicCubemaps::Task::Infer, .reflections = a_reflections }))
+		return true;
 
 	// Infer local reflection information
 	ID3D11UnorderedAccessView* uav = envInferredTexture->uav.get();
@@ -637,6 +665,8 @@ bool DynamicCubemaps::Irradiance(bool a_reflections)
 	auto* shader = GetComputeShaderSpecularIrradiance();
 	if (!shader)
 		return false;
+	if (RunOnGraph(*this, { .task = ORGDynamicCubemaps::Task::Irradiance, .reflections = a_reflections }))
+		return true;
 	const auto mipLevels = activeCubemapMipLevels;
 
 	// Copy cubemap to other resources
@@ -691,6 +721,11 @@ bool DynamicCubemaps::CompressToBC6H(bool a_reflections)
 	if (!shader) {
 		logger::error("BC6HEncodeCS failed to compile; BC6H compression disabled");
 		return false;
+	}
+
+	if (RunOnGraph(*this, { .task = ORGDynamicCubemaps::Task::Compress, .reflections = a_reflections })) {
+		cubemapValid[a_reflections ? 1 : 0] = true;
+		return true;
 	}
 
 	auto* srcSRV = envFilteredTextureArraySRV.get();
@@ -1226,6 +1261,7 @@ void DynamicCubemaps::SetupResourcesImpl()
 		Util::SetResourceName(defaultCubemapResource.get(), "DynamicCubemaps::DefaultCubemap");
 		Util::SetResourceName(defaultCubemap, "DynamicCubemaps::DefaultCubemap SRV");
 	}
+	ORGDynamicCubemaps::Get().Setup();
 	captureResourcesReady = true;
 }
 

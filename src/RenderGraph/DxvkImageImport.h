@@ -38,6 +38,10 @@ namespace RenderGraph
 	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Texture(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
 		bool a_unorderedAccess, const char* a_name);
 
+	/** @brief As ImportD3D11Texture, with a cube as an array of its faces: the graph has no array view of a cube's shader resource. */
+	std::shared_ptr<org::ExternalTextureResource> ImportD3D11CubeFaces(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
+		bool a_unorderedAccess, const char* a_name);
+
 	/** @brief As ImportD3D11Texture, for a volume with one mip. */
 	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Volume(ID3D11Texture3D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
 		bool a_unorderedAccess, const char* a_name);

@@ -40,9 +40,37 @@
 #define OPTIMIZE_ENDPOINTS 1
 #define LUMINANCE_WEIGHTS 1
 
+// A choice per component: HLSL 2021 (DXC) takes a vector condition only through select.
+#if defined(__HLSL_VERSION) && __HLSL_VERSION >= 2021
+#	define BC6H_SELECT(c, a, b) select(c, a, b)
+#else
+#	define BC6H_SELECT(c, a, b) ((c) ? (a) : (b))
+#endif
+
 static const float HALF_MAX = 65504.0f;
 static const uint PATTERN_NUM = 32;
 
+#if defined(CS_ORG_BINDLESS)
+#	include "Common/OrgResources.hlsli"
+
+struct BC6HEncodeConstants
+{
+	uint2 TextureSizeInBlocks;
+	uint MipLevel;
+	uint pad;
+};
+
+// The mip's constants are pushed with its dispatch.
+#	define BC6H_ENCODE_RESOURCES(X)                      \
+		X(SRV, Texture2DArray<float4>, SrcTexture, 0)     \
+		X(UAV, RWTexture2DArray<uint4>, OutputTexture, 0) \
+		X(PUSH, BC6HEncodeConstants, Encode, 0)
+ORG_PUSH_BLOCK(BC6H_ENCODE_RESOURCES(ORG_HANDLE))
+BC6H_ENCODE_RESOURCES(ORG_RESOURCE)
+
+static const uint2 TextureSizeInBlocks = Encode.TextureSizeInBlocks;
+static const uint MipLevel = Encode.MipLevel;
+#else
 Texture2DArray<float4> SrcTexture : register(t0);
 RWTexture2DArray<uint4> OutputTexture : register(u0);
 
@@ -52,6 +80,7 @@ cbuffer BC6HEncodeCB : register(b0)
 	uint MipLevel;
 	uint pad;
 };
+#endif
 
 float CalcMSLE(float3 a, float3 b)
 {
@@ -183,8 +212,8 @@ void InsetColorBBoxP1(float3 texels[16], inout float3 blockMin, inout float3 blo
 	float3 refinedBlockMax = blockMin;
 
 	for (uint i = 0; i < 16; ++i) {
-		refinedBlockMin = min(refinedBlockMin, texels[i] == blockMin ? refinedBlockMin : texels[i]);
-		refinedBlockMax = max(refinedBlockMax, texels[i] == blockMax ? refinedBlockMax : texels[i]);
+		refinedBlockMin = min(refinedBlockMin, BC6H_SELECT(texels[i] == blockMin, refinedBlockMin, texels[i]));
+		refinedBlockMax = max(refinedBlockMax, BC6H_SELECT(texels[i] == blockMax, refinedBlockMax, texels[i]));
 	}
 
 	float3 logRefinedBlockMax = log2(refinedBlockMax + 1.0f);

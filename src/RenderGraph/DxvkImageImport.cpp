@@ -73,8 +73,8 @@ namespace RenderGraph
 		return result;
 	}
 
-	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Texture(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
-		bool a_unorderedAccess, const char* a_name)
+	static std::shared_ptr<org::ExternalTextureResource> ImportTexture2D(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
+		bool a_unorderedAccess, bool a_cubeFaces, const char* a_name)
 	{
 		auto& runtime = RenderGraphRuntime::Get();
 		DxvkOrgInteropResourceInfo info{};
@@ -88,7 +88,7 @@ namespace RenderGraph
 			desc.imageDimensions.push_back({ (std::max)(image.extent.width >> mip, 1u), (std::max)(image.extent.height >> mip, 1u) });
 		const std::uint32_t layers = (std::max)(image.arrayLayers, 1u);
 		// A cube's shader resource view is a cube view, and arraySize counts cubes.
-		desc.isCubemap = (textureDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0 && layers % 6 == 0;
+		desc.isCubemap = !a_cubeFaces && (textureDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0 && layers % 6 == 0;
 		desc.arraySize = desc.isCubemap ? layers / 6 : layers;
 		desc.isArray = desc.arraySize > 1;
 		desc.channels = a_channels;
@@ -96,6 +96,18 @@ namespace RenderGraph
 		desc.hasSRV = true;
 		desc.hasUAV = a_unorderedAccess;
 		return ImportDxvkTexture(runtime.Device(), image, desc, a_name);
+	}
+
+	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Texture(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
+		bool a_unorderedAccess, const char* a_name)
+	{
+		return ImportTexture2D(a_texture, a_format, a_channels, a_unorderedAccess, false, a_name);
+	}
+
+	std::shared_ptr<org::ExternalTextureResource> ImportD3D11CubeFaces(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
+		bool a_unorderedAccess, const char* a_name)
+	{
+		return ImportTexture2D(a_texture, a_format, a_channels, a_unorderedAccess, true, a_name);
 	}
 
 	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Volume(ID3D11Texture3D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
