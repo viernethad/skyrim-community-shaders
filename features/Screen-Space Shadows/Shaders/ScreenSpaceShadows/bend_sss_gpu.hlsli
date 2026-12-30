@@ -215,18 +215,11 @@ static bool ComputeWavefrontExtents(DispatchParameters inParameters, int3 inGrou
 	ma_light_frac = major_axis > 0 ? -ma_light_frac : ma_light_frac;
 
 	// This decision uses only group-uniform geometry, before any shared samples are needed.
-	[branch] if (inParameters.FoveatedEnabled) {
-		if (!FoveatedGroupHasReceivers(inParameters, xy, light_xy_fraction,
-				x_axis_major, major_axis_start + ma_light_frac)) {
-			outDeltaXY = 0;
-			outPixelXY = 0;
-			outPixelDistance = 0;
-			outMajorAxisX = false;
-			outOwnedTexel = 0;
-			outOwnsTexel = false;
-			return false;
-		}
-	}
+	// No early return here: FXC then rejects the group's thread sync (X3663).
+	bool has_receivers = true;
+	[branch] if (inParameters.FoveatedEnabled)
+		has_receivers = FoveatedGroupHasReceivers(inParameters, xy, light_xy_fraction,
+			x_axis_major, major_axis_start + ma_light_frac);
 
 	// back in to screen direction
 	SSS_COORD2 start_xy = xy_f + light_xy;
@@ -252,7 +245,7 @@ static bool ComputeWavefrontExtents(DispatchParameters inParameters, int3 inGrou
 	outPixelDistance = pixel_distance;
 	outDeltaXY = xy_delta;
 	outMajorAxisX = x_axis_major;
-	return true;
+	return has_receivers;
 }
 
 /** @brief Samples an eye-local texel without exposing another eye or inactive depth. */
