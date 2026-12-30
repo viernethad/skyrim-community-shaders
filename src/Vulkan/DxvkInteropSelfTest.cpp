@@ -104,6 +104,29 @@ namespace DxvkInteropSelfTest
 			a_context->Unmap(a_readback.pixel.get(), 0);
 			++(value == a_readback.expected ? a_test.right : a_test.wrong);
 		}
+
+		void Start(Test& a_test, ID3D11Device* a_device, ID3D11Texture2D* a_mainTarget)
+		{
+			auto& interop = DxvkInterop::Get();
+			if (!interop.Initialize(a_device))
+				return;
+			if (const auto image = interop.GetImage(a_mainTarget))
+				logger::info("[Vulkan] The game's main target is a Vulkan image: {}x{}, format {}, layout {}.",
+					image->info.extent.width, image->info.extent.height, static_cast<int>(image->info.format), static_cast<int>(image->layout));
+			else
+				logger::error("[Vulkan] The game's main target has no Vulkan image.");
+			a_test.ready = CreateTextures(a_test, a_device, a_mainTarget);
+			if (!a_test.ready)
+				logger::error("[Vulkan] The self-test could not create its textures.");
+		}
+
+		void Report(Test& a_test)
+		{
+			logger::info("[Vulkan] Self-test after {} frames: {} right, {} wrong, {} skipped; CPU time per submit {:.0f} us, longest {:.0f} us.",
+				a_test.frame, a_test.right, a_test.wrong, a_test.skipped, a_test.submitted ? a_test.microseconds / a_test.submitted : 0.0, a_test.longestMicroseconds);
+			a_test.microseconds = a_test.longestMicroseconds = 0;
+			a_test.submitted = 0;
+		}
 	}
 #endif
 
@@ -123,16 +146,7 @@ namespace DxvkInteropSelfTest
 		auto& interop = DxvkInterop::Get();
 		if (!started) {
 			started = true;
-			if (!interop.Initialize(device))
-				return;
-			if (const auto image = interop.GetImage(main))
-				logger::info("[Vulkan] The game's main target is a Vulkan image: {}x{}, format {}, layout {}.",
-					image->info.extent.width, image->info.extent.height, static_cast<int>(image->info.format), static_cast<int>(image->layout));
-			else
-				logger::error("[Vulkan] The game's main target has no Vulkan image.");
-			test.ready = CreateTextures(test, device, main);
-			if (!test.ready)
-				logger::error("[Vulkan] The self-test could not create its textures.");
+			Start(test, device, main);
 		}
 		if (!test.ready || !interop.IsAvailable())
 			return;
@@ -169,12 +183,8 @@ namespace DxvkInteropSelfTest
 			++test.skipped;
 		}
 
-		if (++test.frame % kReportInterval == 0) {
-			logger::info("[Vulkan] Self-test after {} frames: {} right, {} wrong, {} skipped; CPU time per submit {:.0f} us, longest {:.0f} us.",
-				test.frame, test.right, test.wrong, test.skipped, test.submitted ? test.microseconds / test.submitted : 0.0, test.longestMicroseconds);
-			test.microseconds = test.longestMicroseconds = 0;
-			test.submitted = 0;
-		}
+		if (++test.frame % kReportInterval == 0)
+			Report(test);
 #endif
 	}
 }
