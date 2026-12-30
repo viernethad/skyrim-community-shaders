@@ -59,6 +59,8 @@ public:
 
 	static VulkanFsr& Get();
 	static bool IsRequested();
+	/** Requested, and nothing has failed in this session. Direct3D 12 needs no upscaler of its own then. */
+	static bool IsInUse();
 
 	/**
 	 * Render thread only. False: use another path, which overwrites the outputs.

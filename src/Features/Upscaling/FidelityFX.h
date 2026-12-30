@@ -475,7 +475,7 @@ private:
 	bool CanUseRuntimeUpscalerPath();
 	RuntimeDispatchPlan ResolveRuntimeDispatchPlan();
 #ifdef CSX_VULKAN_ENABLED
-	bool UpscaleStereoRegionsWithVulkan(const RuntimeDispatchPlan& a_plan, const std::array<UpscaleRegionParameters, 2>& a_regions);
+	bool UpscaleRegionsWithVulkan(const RuntimeDispatchPlan& a_plan, std::span<const UpscaleRegionParameters> a_regions);
 #endif
 	void ArmRuntimeHostFallback(uint32_t a_contextCount);
 	uint32_t GetPreferredRuntimeUpscalerVersion() const;
