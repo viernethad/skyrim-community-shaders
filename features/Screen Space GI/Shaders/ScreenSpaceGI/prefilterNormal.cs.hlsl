@@ -1,6 +1,24 @@
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+// The render graph runs the AO chain only, so these are the resources without GI.
+#	define PREFILTER_NORMAL_RESOURCES(X)                 \
+		X(SHARED, ConstantBuffer, Shared, 0)             \
+		X(EXTERN_LATCH, SSGIConstants, SsgiFrame, 1)     \
+		X(EXTERN, SamplerState, samplerPointClamp, 0)    \
+		X(EXTERN, SamplerState, samplerLinearClamp, 1)   \
+		X(SRV, Texture2D<float4>, srcNormalRoughness, 0) \
+		X(UAV, RWTexture2D<unorm float2>, outNormal0, 0)
+ORG_PUSH_BLOCK(PREFILTER_NORMAL_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/GBuffer.hlsli"
 #include "ScreenSpaceGI/common.hlsli"
 
+#if defined(CS_ORG_BINDLESS)
+PREFILTER_NORMAL_RESOURCES(ORG_RESOURCE)
+#else
 Texture2D<float4> srcNormalRoughness : register(t0);
 
 RWTexture2D<unorm float2> outNormal0 : register(u0);
@@ -9,6 +27,7 @@ RWTexture2D<unorm float2> outNormal1 : register(u1);
 RWTexture2D<unorm float2> outNormal2 : register(u2);
 RWTexture2D<unorm float2> outNormal3 : register(u3);
 RWTexture2D<unorm float2> outNormal4 : register(u4);
+#endif
 #endif
 
 float2 NormalMIPFilter(float2 enc0, float2 enc1, float2 enc2, float2 enc3)

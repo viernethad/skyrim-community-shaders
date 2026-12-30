@@ -1,8 +1,27 @@
 // depth-aware upsampling: https://gist.github.com/pixelmager/a4364ea18305ed5ca707d89ddc5f8743
 
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+// The render graph runs the AO chain only, so these are the resources without GI.
+#	define UPSAMPLE_RESOURCES(X)                       \
+		X(SHARED, ConstantBuffer, Shared, 0)           \
+		X(EXTERN_LATCH, SSGIConstants, SsgiFrame, 1)   \
+		X(EXTERN, SamplerState, samplerPointClamp, 0)  \
+		X(EXTERN, SamplerState, samplerLinearClamp, 1) \
+		X(SRV, Texture2D<half>, srcDepth, 0)           \
+		X(SRV, Texture2D<half>, srcAo, 1)              \
+		X(UAV, RWTexture2D<half>, outAo, 0)
+ORG_PUSH_BLOCK(UPSAMPLE_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/FastMath.hlsli"
 #include "ScreenSpaceGI/common.hlsli"
 
+#if defined(CS_ORG_BINDLESS)
+UPSAMPLE_RESOURCES(ORG_RESOURCE)
+#else
 Texture2D<half> srcDepth : register(t0);
 Texture2D<half> srcAo : register(t1);  // half-res
 #ifdef GI
@@ -20,6 +39,7 @@ RWTexture2D<half2> outIlCoCg : register(u2);
 #	ifdef GI_SPECULAR
 RWTexture2D<half4> outGiSpecular : register(u3);
 #	endif
+#endif
 #endif
 
 #define min4(v) min(min(v.x, v.y), min(v.z, v.w))

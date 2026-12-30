@@ -1,4 +1,5 @@
 #include "ScreenSpaceGI.h"
+#include "ScreenSpaceGI/ORGScreenSpaceGI.h"
 #include "Menu/FeaturePresets.h"
 #include "Menu/SettingsPage.h"
 
@@ -1273,6 +1274,7 @@ void ScreenSpaceGI::SetupResources()
 
 	if (prepareCache || recompileFlag || !ShadersOK())
 		CompileComputeShaders(nullptr, prepareCache);
+	ORGScreenSpaceGI::Get().Setup({ ClampResolutionMode(settings.ResolutionMode), settings.EnableAdaptiveSampling });
 }
 
 void ScreenSpaceGI::SetupRenderTargetResources()
@@ -1796,6 +1798,25 @@ void ScreenSpaceGI::DrawSSGI()
 	skippedLastFrame = false;
 	idleOutputsCleared = false;
 	CS_GPU_PASS("ScreenSpaceGI::SSGI");
+
+	// The graph has the AO chain without history, stereo passes and foveation. Without history the AO textures can keep their roles.
+	const bool plainAO = !runILPath && !temporalEnabled && !foveatedSsgiActive && !useStereoReproject && !stereoSyncBaseEnabled &&
+	                     !settings.ExperimentalOCUEffectFoveation && allowAOSpace && !IsGIActive();
+	if (plainAO && ORGScreenSpaceGI::Get().Run({ .variant = { resolutionMode, settings.EnableAdaptiveSampling },
+					   .depth = Util::GetCurrentSceneDepthSRV(),
+					   .normalRoughness = REX::W32::AsReal(globals::game::renderer->GetRuntimeData().renderTargets[NORMALROUGHNESS].SRV),
+					   .noise = texNoise->resource.get(),
+					   .workingDepth = texWorkingDepth->resource.get(),
+					   .normals = texNormal ? texNormal->resource.get() : nullptr,
+					   .internalAO = texAo[1]->resource.get(),
+					   .outputAO = texAo[0]->resource.get(),
+					   .constants = std::as_bytes(std::span(&ssgiCBData, 1)),
+					   .frameSize = { static_cast<uint>(ssgiCBData.FrameDim.x), static_cast<uint>(ssgiCBData.FrameDim.y) } })) {
+		lastFrameAoTexIdx = resolutionMode != 0 ? 1 : 0;
+		outputAoIdx = 0;
+		outputIlIdx = lastFrameGITexIdx;
+		return;
+	}
 
 	uint inputAoTexIdx = lastFrameAoTexIdx;
 	uint inputGITexIdx = lastFrameGITexIdx;

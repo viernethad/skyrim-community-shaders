@@ -25,6 +25,24 @@
 //
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+// The render graph runs the AO chain only, so these are the resources without GI.
+#	define GI_TRACE_RESOURCES(X)                         \
+		X(SHARED, ConstantBuffer, Shared, 0)             \
+		X(EXTERN_LATCH, SSGIConstants, SsgiFrame, 1)     \
+		X(EXTERN, SamplerState, samplerPointClamp, 0)    \
+		X(EXTERN, SamplerState, samplerLinearClamp, 1)   \
+		X(SRV, Texture2D<float>, srcWorkingDepth, 0)     \
+		X(SRV, Texture2D<float4>, srcNormalRoughness, 1) \
+		X(SRV, Texture2D<unorm float2>, srcNoise, 3)     \
+		X(SRV, Texture2D<float2>, srcNormal, 10)         \
+		X(UAV, RWTexture2D<unorm float>, outAo, 0)
+ORG_PUSH_BLOCK(GI_TRACE_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/Color.hlsli"
 #ifdef OCU_EFFECT_FOVEATION
 #	define OCU_EFFECT_FOVEATION_GI_VERSION 2
@@ -39,6 +57,9 @@
 #include "ScreenSpaceGI/StereoReproject.hlsli"
 #include "ScreenSpaceGI/common.hlsli"
 
+#if defined(CS_ORG_BINDLESS)
+GI_TRACE_RESOURCES(ORG_RESOURCE)
+#else
 Texture2D<float> srcWorkingDepth : register(t0);
 Texture2D<float4> srcNormalRoughness : register(t1);
 Texture2D<float3> srcRadiance : register(t2);  // maybe half-res
@@ -58,6 +79,7 @@ RWTexture2D<float4> outGISpecular : register(u3);
 #endif
 #if defined(SSGI_REPROJECTION) && !defined(CENTER_FULL_PASS)
 RWTexture2D<half3> outPrevGeo : register(u4);
+#endif
 #endif
 
 #ifdef GI

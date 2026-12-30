@@ -27,58 +27,41 @@
 #include "Common/SharedData.hlsli"
 #include "Common/VR.hlsli"
 
+#include "ScreenSpaceGI/Constants.hlsli"
+
+#if defined(CS_ORG_BINDLESS)
+// A shader lists X(EXTERN_LATCH, SSGIConstants, SsgiFrame, 1) and both samplers as EXTERN entries.
+ORG_GLOBAL_LATCH_BEGIN(SSGIConstants, SSGICB, 1)
+SSGI_CONSTANT_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)
+ORG_GLOBAL_LATCH_END(SSGIConstants, SsgiFrame, 1)
+#	define ORG_GLOBAL_LATCH SsgiFrame
+SSGI_CONSTANT_FIELDS(ORG_GLOBAL_STATIC, ORG_GLOBAL_STATIC_ARRAY)
+#	undef ORG_GLOBAL_LATCH
+
+ORG_RESOURCE(SAMPLER, SamplerState, samplerPointClamp, 0)
+ORG_RESOURCE(SAMPLER, SamplerState, samplerLinearClamp, 1)
+#else
+#	define SSGI_CONSTANT(T, N) T N;
+#	define SSGI_CONSTANT_ARRAY(T, N, C) T N[C];
 cbuffer SSGICB : register(b1)
 {
-	float4x4 PrevInvViewMat[2];
-	float4 NDCToViewMul;
-	float4 NDCToViewAdd;
-
-	float2 TexDim;
-	float2 RcpTexDim;
-	float2 FrameDim;
-	float2 RcpFrameDim;
-
-	uint AOOutputResolved;
-
-	uint NumSlices;
-	uint NumSteps;
-
-	float MinScreenRadius;
-	float AORadius;
-	float GIRadius;
-	float EffectRadius;
-	float Thickness;
-	float2 DepthFadeRange;
-	float DepthFadeScaleConst;
-
-	float GISaturation;
-	float GIDistanceCompensation;
-	float GICompensationMaxDist;
-	float pad1;
-
-	float AOPower;
-	float GIStrength;
-
-	float DepthDisocclusion;
-	float NormalDisocclusion;
-	uint MaxAccumFrames;
-
-	float BlurRadius;
-	float DistanceNormalisation;
-	float VRCullDistance;
-	float CenterFullResMaskScale;
-	float4 CenterFullResMaskOffsets;
-	float CenterFullResMaskHorizontalScale;
-	float CenterFullResMaskFeather;
-	float CenterDispatchOffsetX;
-	float CenterDispatchOffsetY;
-	float CenterDispatchSizeX;
-	float CenterDispatchSizeY;
-	float2 pad;
+	SSGI_CONSTANT_FIELDS(SSGI_CONSTANT, SSGI_CONSTANT_ARRAY)
 };
 
 SamplerState samplerPointClamp : register(s0);
 SamplerState samplerLinearClamp : register(s1);
+#endif
+
+/** Whether a texel lies inside a mip of a display-size texture. The passes' groups pass the frame's edge, and an image write
+* past a texture is undefined on Vulkan without image robustness. D3D11 drops such writes. */
+bool InsideMip(uint2 texel, uint mip)
+{
+#if defined(CS_ORG_BINDLESS)
+	return all(texel < max(uint2(TexDim) >> mip, 1u));
+#else
+	return true;
+#endif
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 
