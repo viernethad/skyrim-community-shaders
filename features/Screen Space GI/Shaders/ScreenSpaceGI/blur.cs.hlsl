@@ -1,6 +1,26 @@
 // FAST DENOISING WITH SELF-STABILIZING RECURRENT BLURS
 // 	https://developer.download.nvidia.com/video/gputechconf/gtc/2020/presentations/s22699-fast-denoising-with-self-stabilizing-recurrent-blurs.pdf
 
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+#	define BLUR_RESOURCES(X)                                \
+		X(SHARED, ConstantBuffer, Shared, 0)                \
+		X(EXTERN_LATCH, SSGIConstants, SsgiFrame, 1)        \
+		X(EXTERN, SamplerState, samplerPointClamp, 0)       \
+		X(EXTERN, SamplerState, samplerLinearClamp, 1)      \
+		X(SRV, Texture2D<half>, srcDepth, 0)                \
+		X(SRV, Texture2D<half4>, srcNormalRoughness, 1)     \
+		X(SRV, Texture2D<unorm float>, srcAccumFrames, 2)   \
+		X(SRV, Texture2D<float4>, srcIlY, 3)                \
+		X(SRV, Texture2D<float2>, srcIlCoCg, 4)             \
+		X(UAV, RWTexture2D<unorm float>, outAccumFrames, 0) \
+		X(UAV, RWTexture2D<float4>, outIlY, 1)              \
+		X(UAV, RWTexture2D<float2>, outIlCoCg, 2)
+ORG_PUSH_BLOCK(BLUR_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/FastMath.hlsli"
 #include "Common/FrameBuffer.hlsli"
 #include "Common/GBuffer.hlsli"
@@ -9,6 +29,9 @@
 #include "Common/VR.hlsli"
 #include "ScreenSpaceGI/common.hlsli"
 
+#if defined(CS_ORG_BINDLESS)
+BLUR_RESOURCES(ORG_RESOURCE)
+#else
 Texture2D<half> srcDepth : register(t0);
 Texture2D<half4> srcNormalRoughness : register(t1);
 Texture2D<unorm float> srcAccumFrames : register(t2);  // maybe half-res
@@ -18,6 +41,7 @@ Texture2D<float2> srcIlCoCg : register(t4);            // maybe half-res
 RWTexture2D<unorm float> outAccumFrames : register(u0);
 RWTexture2D<float4> outIlY : register(u1);
 RWTexture2D<float2> outIlCoCg : register(u2);
+#endif
 
 // samples = 8, min distance = 0.5, average samples on radius = 2
 static const float3 g_Poisson8[8] = {

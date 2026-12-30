@@ -1,3 +1,31 @@
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+#	define RADIANCE_DISOCC_RESOURCES(X)                     \
+		X(SHARED, ConstantBuffer, Shared, 0)                \
+		X(EXTERN_LATCH, SSGIConstants, SsgiFrame, 1)        \
+		X(EXTERN, SamplerState, samplerPointClamp, 0)       \
+		X(EXTERN, SamplerState, samplerLinearClamp, 1)      \
+		X(SRV, Texture2D<half4>, srcDiffuse, 0)             \
+		X(SRV, Texture2D<half>, srcCurrDepth, 1)            \
+		X(SRV, Texture2D<half3>, srcPrevGeo, 3)             \
+		X(SRV, Texture2D<float4>, srcMotionVec, 4)          \
+		X(SRV, Texture2D<unorm float>, srcAccumFrames, 5)   \
+		X(SRV, Texture2D<float>, srcPrevAo, 6)              \
+		X(SRV, Texture2D<half4>, srcPrevIlY, 7)             \
+		X(SRV, Texture2D<half2>, srcPrevIlCoCg, 8)          \
+		X(SRV, Texture2D<half4>, srcPrevGISpecular, 9)      \
+		X(SRV, Texture2D<float>, srcNDCDepth, 10)           \
+		X(UAV, RWTexture2D<float3>, outRadianceDisocc, 0)   \
+		X(UAV, RWTexture2D<unorm float>, outAccumFrames, 1) \
+		X(UAV, RWTexture2D<float>, outRemappedAo, 2)        \
+		X(UAV, RWTexture2D<float4>, outRemappedIlY, 3)      \
+		X(UAV, RWTexture2D<float2>, outRemappedIlCoCg, 4)   \
+		X(UAV, RWTexture2D<float4>, outRemappedPrevGISpecular, 5)
+ORG_PUSH_BLOCK(RADIANCE_DISOCC_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/Color.hlsli"
 #include "Common/FrameBuffer.hlsli"
 #include "Common/GBuffer.hlsli"
@@ -5,6 +33,9 @@
 #include "Common/VR.hlsli"
 #include "ScreenSpaceGI/common.hlsli"
 
+#if defined(CS_ORG_BINDLESS)
+RADIANCE_DISOCC_RESOURCES(ORG_RESOURCE)
+#else
 // AO-only temporal path does not need scene radiance.
 #ifdef GI
 Texture2D<half4> srcDiffuse : register(t0);
@@ -30,6 +61,7 @@ RWTexture2D<float> outRemappedAo : register(u2);
 RWTexture2D<float4> outRemappedIlY : register(u3);
 RWTexture2D<float2> outRemappedIlCoCg : register(u4);
 RWTexture2D<float4> outRemappedPrevGISpecular : register(u5);
+#endif
 #endif
 
 #ifdef TEMPORAL_DENOISER
@@ -125,9 +157,9 @@ half3 LoadSurfaceRadiance(uint2 pixCoord, uint eyeIndex)
 			const float4 green = srcDiffuse.GatherGreen(samplerPointClamp, texCoord);
 			const float4 blue = srcDiffuse.GatherBlue(samplerPointClamp, texCoord);
 			// Select away sky values before arithmetic so nonfinite sky colour cannot poison surface radiance.
-			radiance = float3(dot(surface ? red : 0.0, 1.0.xxxx),
-						   dot(surface ? green : 0.0, 1.0.xxxx),
-						   dot(surface ? blue : 0.0, 1.0.xxxx)) /
+			radiance = float3(dot(GBUFFER_SELECT(surface, red, 0.0.xxxx), 1.0.xxxx),
+						   dot(GBUFFER_SELECT(surface, green, 0.0.xxxx), 1.0.xxxx),
+						   dot(GBUFFER_SELECT(surface, blue, 0.0.xxxx), 1.0.xxxx)) /
 			           surfaceCount;
 		}
 	}

@@ -1274,7 +1274,15 @@ void ScreenSpaceGI::SetupResources()
 
 	if (prepareCache || recompileFlag || !ShadersOK())
 		CompileComputeShaders(nullptr, prepareCache);
-	ORGScreenSpaceGI::Get().Setup({ ClampResolutionMode(settings.ResolutionMode), settings.EnableAdaptiveSampling });
+	ORGScreenSpaceGI::Get().Setup({ .resolutionMode = ClampResolutionMode(settings.ResolutionMode),
+		.adaptiveSampling = settings.EnableAdaptiveSampling,
+		.indirectLight = IsGIActive(),
+		.specular = IsSpecularGIActive(),
+		.denoiser = settings.EnableTemporalDenoiser,
+		.blur = settings.EnableBlur && IsGIActive(),
+		.stereo = UseStereoReprojection(IsGIActive()) ? ORGScreenSpaceGI::Stereo::Reproject :
+		          settings.EnableStereoSync           ? ORGScreenSpaceGI::Stereo::Sync :
+		                                                ORGScreenSpaceGI::Stereo::None });
 }
 
 void ScreenSpaceGI::SetupRenderTargetResources()
@@ -1799,25 +1807,6 @@ void ScreenSpaceGI::DrawSSGI()
 	idleOutputsCleared = false;
 	CS_GPU_PASS("ScreenSpaceGI::SSGI");
 
-	// The graph has the AO chain without history, stereo passes and foveation. Without history the AO textures can keep their roles.
-	const bool plainAO = !runILPath && !temporalEnabled && !foveatedSsgiActive && !useStereoReproject && !stereoSyncBaseEnabled &&
-	                     !settings.ExperimentalOCUEffectFoveation && allowAOSpace && !IsGIActive();
-	if (plainAO && ORGScreenSpaceGI::Get().Run({ .variant = { resolutionMode, settings.EnableAdaptiveSampling },
-					   .depth = Util::GetCurrentSceneDepthSRV(),
-					   .normalRoughness = REX::W32::AsReal(globals::game::renderer->GetRuntimeData().renderTargets[NORMALROUGHNESS].SRV),
-					   .noise = texNoise->resource.get(),
-					   .workingDepth = texWorkingDepth->resource.get(),
-					   .normals = texNormal ? texNormal->resource.get() : nullptr,
-					   .internalAO = texAo[1]->resource.get(),
-					   .outputAO = texAo[0]->resource.get(),
-					   .constants = std::as_bytes(std::span(&ssgiCBData, 1)),
-					   .frameSize = { static_cast<uint>(ssgiCBData.FrameDim.x), static_cast<uint>(ssgiCBData.FrameDim.y) } })) {
-		lastFrameAoTexIdx = resolutionMode != 0 ? 1 : 0;
-		outputAoIdx = 0;
-		outputIlIdx = lastFrameGITexIdx;
-		return;
-	}
-
 	uint inputAoTexIdx = lastFrameAoTexIdx;
 	uint inputGITexIdx = lastFrameGITexIdx;
 
@@ -1897,6 +1886,100 @@ void ScreenSpaceGI::DrawSSGI()
 		a_fn(cache.rects[0]);
 		a_fn(cache.rects[1]);
 	};
+
+	// Occlusion and indirect light can be limited to interiors on their own.
+	auto clearDisallowedOutputs = [&]() {
+		FLOAT clr[4] = { 0.f, 0.f, 0.f, 0.f };
+		if (!allowAOSpace)
+			context->ClearUnorderedAccessViewFloat(texAo[outputAoIdx]->uav.get(), clr);
+		if (!allowILSpace && IsGIActive()) {
+			context->ClearUnorderedAccessViewFloat(texIlY[outputIlIdx]->uav.get(), clr);
+			context->ClearUnorderedAccessViewFloat(texIlCoCg[outputIlIdx]->uav.get(), clr);
+			context->ClearUnorderedAccessViewFloat(texGiSpecular[outputAoIdx]->uav.get(), clr);
+		}
+	};
+
+	static bool lastFrameOnGraph = false;
+	auto runOnGraph = [&]() {
+		// These two stay on D3D11: sampling with OpenComposite's profile, and specular light without a shader for one eye only.
+		if (settings.ExperimentalOCUEffectFoveation || (useStereoReproject && runILPath && IsSpecularGIActive()))
+			return false;
+		using Graph = ORGScreenSpaceGI;
+		auto& graph = Graph::Get();
+		const Graph::Variant variant{
+			.resolutionMode = resolutionMode,
+			.adaptiveSampling = settings.EnableAdaptiveSampling,
+			.indirectLight = runILPath,
+			.specular = runILPath && IsSpecularGIActive(),
+			.denoiser = temporalEnabled,
+			.blur = blurEnabled,
+			.stereo = useStereoReproject    ? Graph::Stereo::Reproject :
+			          stereoSyncBaseEnabled ? Graph::Stereo::Sync :
+			                                  Graph::Stereo::None,
+			.center = !centerMaskEnabled ? Graph::Center::None :
+			          centerBlendNeeded  ? Graph::Center::Blended :
+			                               Graph::Center::Only
+		};
+		if ((foveatedSsgiActive && !centerMaskEnabled) || !graph.Ready(variant))
+			return false;
+		// On the graph the history has a place of its own; D3D11's changes from frame to frame.
+		if (temporalEnabled && !lastFrameOnGraph)
+			resetHistoryState("the render graph takes over");
+
+		const auto textureOf = [](const auto& a_texture) -> ID3D11Texture2D* { return a_texture ? a_texture->resource.get() : nullptr; };
+		const auto pairOf = [&](const auto& a_textures) { return Graph::Pair{ textureOf(a_textures[0]), textureOf(a_textures[1]) }; };
+		Graph::Frame frame{
+			.variant = variant,
+			.depth = Util::GetCurrentSceneDepthSRV(),
+			.normalRoughness = REX::W32::AsReal(rts[NORMALROUGHNESS].SRV),
+			.sceneColor = REX::W32::AsReal(rts[deferred->forwardRenderTargets[0]].SRV),
+			.motionVectors = REX::W32::AsReal(rts[RE::RENDER_TARGET::kMOTION_VECTOR].SRV),
+			.noise = textureOf(texNoise),
+			.workingDepth = textureOf(texWorkingDepth),
+			.normals = textureOf(texNormal),
+			.unfilteredRadiance = textureOf(texRadianceTemp),
+			.radiance = textureOf(texRadiance),
+			.previousGeometry = textureOf(texPrevGeo),
+			.centerAO = textureOf(texCenterAo),
+			.ao = pairOf(texAo),
+			.ilY = pairOf(texIlY),
+			.ilCoCg = pairOf(texIlCoCg),
+			.specular = pairOf(texGiSpecular),
+			.accumulatedFrames = pairOf(texAccumFrames),
+			.constants = std::as_bytes(std::span(&ssgiCBData, 1)),
+			.frameSize = resolution
+		};
+		std::array<SSGICB, 2> centerConstants{ ssgiCBData, ssgiCBData };
+		if (centerMaskEnabled) {
+			for (std::size_t eye = 0; eye < centerConstants.size(); ++eye) {
+				const auto& rect = cache.rects[eye];
+				centerConstants[eye].CenterDispatchOffsetX = static_cast<float>(rect.x);
+				centerConstants[eye].CenterDispatchOffsetY = static_cast<float>(rect.y);
+				centerConstants[eye].CenterDispatchSizeX = static_cast<float>(rect.width);
+				centerConstants[eye].CenterDispatchSizeY = static_cast<float>(rect.height);
+				frame.centerConstants[eye] = std::as_bytes(std::span(&centerConstants[eye], 1));
+				frame.centerSize[eye] = { rect.width, rect.height };
+			}
+			// The passes write only the rectangles; both textures are neutral outside.
+			FLOAT clr[4] = { 0.f, 0.f, 0.f, 0.f };
+			context->ClearUnorderedAccessViewFloat(texAo[0]->uav.get(), clr);
+			if (centerBlendNeeded)
+				context->ClearUnorderedAccessViewFloat(texAo[1]->uav.get(), clr);
+		}
+		if (!graph.Run(frame))
+			return false;
+		lastFrameAoTexIdx = lastFrameGITexIdx = Graph::HistoryIndex(resolutionMode);
+		lastFrameAccumTexIdx = 0;
+		outputAoIdx = outputIlIdx = 0;
+		previousGeometryActive = temporalEnabled;
+		clearDisallowedOutputs();
+		return true;
+	};
+	lastFrameOnGraph = runOnGraph();
+	if (lastFrameOnGraph)
+		return;
+	inputAoTexIdx = lastFrameAoTexIdx;
+	inputGITexIdx = lastFrameGITexIdx;
 
 	auto dispatchCenterShader = [&](ID3D11ComputeShader* a_shader, std::string_view a_profileName) {
 		CS_GPU_PASS_DYNAMIC(a_profileName);
@@ -2314,17 +2397,7 @@ void ScreenSpaceGI::DrawSSGI()
 	outputAoIdx = inputAoTexIdx;
 	outputIlIdx = inputGITexIdx;
 
-	// Apply split interior gating after the pipeline: AO and IL can now be gated independently.
-	if (!allowAOSpace) {
-		FLOAT clr[4] = { 0.f, 0.f, 0.f, 0.f };
-		context->ClearUnorderedAccessViewFloat(texAo[outputAoIdx]->uav.get(), clr);
-	}
-	if (!allowILSpace && IsGIActive()) {
-		FLOAT clr[4] = { 0.f, 0.f, 0.f, 0.f };
-		context->ClearUnorderedAccessViewFloat(texIlY[outputIlIdx]->uav.get(), clr);
-		context->ClearUnorderedAccessViewFloat(texIlCoCg[outputIlIdx]->uav.get(), clr);
-		context->ClearUnorderedAccessViewFloat(texGiSpecular[outputAoIdx]->uav.get(), clr);
-	}
+	clearDisallowedOutputs();
 
 	// cleanup
 	resetViews();

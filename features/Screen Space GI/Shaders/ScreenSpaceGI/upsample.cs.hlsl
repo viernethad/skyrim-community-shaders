@@ -4,7 +4,6 @@
 #	define ORG_SHARED_CONSTANTS
 #	include "Common/OrgResources.hlsli"
 
-// The render graph runs the AO chain only, so these are the resources without GI.
 #	define UPSAMPLE_RESOURCES(X)                       \
 		X(SHARED, ConstantBuffer, Shared, 0)           \
 		X(EXTERN_LATCH, SSGIConstants, SsgiFrame, 1)   \
@@ -12,7 +11,13 @@
 		X(EXTERN, SamplerState, samplerLinearClamp, 1) \
 		X(SRV, Texture2D<half>, srcDepth, 0)           \
 		X(SRV, Texture2D<half>, srcAo, 1)              \
-		X(UAV, RWTexture2D<half>, outAo, 0)
+		X(SRV, Texture2D<half4>, srcIlY, 2)            \
+		X(SRV, Texture2D<half2>, srcIlCoCg, 3)         \
+		X(SRV, Texture2D<half4>, srcGiSpecular, 4)     \
+		X(UAV, RWTexture2D<half>, outAo, 0)            \
+		X(UAV, RWTexture2D<half4>, outIlY, 1)          \
+		X(UAV, RWTexture2D<half2>, outIlCoCg, 2)       \
+		X(UAV, RWTexture2D<half4>, outGiSpecular, 3)
 ORG_PUSH_BLOCK(UPSAMPLE_RESOURCES(ORG_HANDLE))
 #endif
 

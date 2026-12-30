@@ -1,9 +1,28 @@
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+#	define CENTER_BLEND_RESOURCES(X)                   \
+		X(SHARED, ConstantBuffer, Shared, 0)           \
+		X(EXTERN_LATCH, SSGIConstants, SsgiFrame, 1)   \
+		X(EXTERN, SamplerState, samplerPointClamp, 0)  \
+		X(EXTERN, SamplerState, samplerLinearClamp, 1) \
+		X(SRV, Texture2D<half>, srcBaseAo, 0)          \
+		X(SRV, Texture2D<half>, srcCenterAo, 4)        \
+		X(UAV, RWTexture2D<half>, outAo, 0)
+ORG_PUSH_BLOCK(CENTER_BLEND_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "ScreenSpaceGI/common.hlsli"
 
+#if defined(CS_ORG_BINDLESS)
+CENTER_BLEND_RESOURCES(ORG_RESOURCE)
+#else
 Texture2D<half> srcBaseAo : register(t0);
 Texture2D<half> srcCenterAo : register(t4);
 
 RWTexture2D<half> outAo : register(u0);
+#endif
 
 [numthreads(8, 8, 1)] void main(const uint2 dtid : SV_DispatchThreadID)
 {

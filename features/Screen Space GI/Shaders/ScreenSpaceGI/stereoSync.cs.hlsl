@@ -1,10 +1,32 @@
 // Bilateral stereo blend for SSGI output. AO-only builds skip all IL resources.
 
+#if defined(CS_ORG_BINDLESS)
+#	define ORG_SHARED_CONSTANTS
+#	include "Common/OrgResources.hlsli"
+
+#	define STEREO_SYNC_RESOURCES(X)                    \
+		X(SHARED, ConstantBuffer, Shared, 0)           \
+		X(EXTERN_LATCH, SSGIConstants, SsgiFrame, 1)   \
+		X(EXTERN, SamplerState, samplerPointClamp, 0)  \
+		X(EXTERN, SamplerState, samplerLinearClamp, 1) \
+		X(SRV, Texture2D<float>, srcDepth, 0)          \
+		X(SRV, Texture2D<float>, srcAo, 1)             \
+		X(SRV, Texture2D<float4>, srcIlY, 2)           \
+		X(SRV, Texture2D<float2>, srcIlCoCg, 3)        \
+		X(UAV, RWTexture2D<float>, outAo, 0)           \
+		X(UAV, RWTexture2D<float4>, outIlY, 1)         \
+		X(UAV, RWTexture2D<float2>, outIlCoCg, 2)
+ORG_PUSH_BLOCK(STEREO_SYNC_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/FrameBuffer.hlsli"
 #include "Common/VR.hlsli"
 #include "Common/VRReproject.hlsli"
 #include "ScreenSpaceGI/common.hlsli"
 
+#if defined(CS_ORG_BINDLESS)
+STEREO_SYNC_RESOURCES(ORG_RESOURCE)
+#else
 Texture2D<float> srcDepth : register(t0);
 Texture2D<float> srcAo : register(t1);
 #ifdef GI
@@ -16,6 +38,7 @@ RWTexture2D<float> outAo : register(u0);
 #ifdef GI
 RWTexture2D<float4> outIlY : register(u1);
 RWTexture2D<float2> outIlCoCg : register(u2);
+#endif
 #endif
 
 static const float kDepthSigma = 0.01;
@@ -58,10 +81,12 @@ float4 SampleCrossDepths(float2 centerUV, float2 step, float2 texScale, uint eye
 	float2 uv = (px + 0.5) / outFrameDim;
 	uint eyeIndex = Stereo::GetEyeIndexFromTexCoord(uv);
 
+#if !defined(CS_ORG_BINDLESS)  // The render graph has no copy of the game's stereo constants and always draws two eyes.
 	if (StereoEnabled == 0) {
 		StoreSource(px, px);
 		return;
 	}
+#endif
 
 	float depth = srcDepth.SampleLevel(samplerPointClamp, uv * frameScale, RES_MIP);
 	if (depth < FP_Z) {
