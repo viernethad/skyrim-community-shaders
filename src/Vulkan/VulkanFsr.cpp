@@ -73,11 +73,6 @@ bool VulkanFsr::IsRequested()
 	return requested;
 }
 
-bool VulkanFsr::IsInUse()
-{
-	return IsRequested() && !Get().failed;
-}
-
 bool VulkanFsr::Fail(const char* a_reason, long long a_code)
 {
 	failed = true;
