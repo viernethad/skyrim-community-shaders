@@ -262,6 +262,10 @@ bool RenderGraphRuntime::AdoptGuestDevice(Impl& a_state, const DxvkOrgInteropDev
 	adopt.bindingRequirements = GraphBindingRequirements(a_info.getInstanceProcAddr, a_info.instance, a_info.physicalDevice);
 	// The compute and copy kinds alias the graphics queue: their work then stays in DXVK's stream.
 	adopt.queues[0] = { a_info.graphicsQueue, a_info.graphicsQueueFamily, a_info.graphicsQueueIndex };
+	wchar_t stream[2]{};
+	const bool declined = ::GetEnvironmentVariableW(L"CS_ORG_STREAM", stream, 2) == 1 && stream[0] == L'0';
+	a_state.inStream = !declined && a_state.MakeStreamPoint(a_info);
+	logger::info("[ORG] Epochs run {}", a_state.inStream ? "inside DXVK's command list" : "as submissions of their own");
 	adopt.submissionHooks = { &a_state, &Impl::LockQueue, &Impl::UnlockQueue, &Impl::Submit };
 	if (rhi::vulkan::AdoptVulkanDevice(adopt, *a_state.device) != rhi::Result::Ok || !*a_state.device)
 		return Disable("BasicRHI could not adopt DXVK's Vulkan device");
@@ -297,7 +301,14 @@ bool RenderGraphRuntime::MakeGraphHost(Impl& a_state)
 		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(Segment::Count); ++segment)
 			desc.epochOrder.push_back(segment);
 		a_state.host = std::make_unique<org::GraphHost>(std::move(desc));
+		// Passes that are recorded at execution need no external epoch then (RunGate's users).
+		a_state.host->SetInlineAtExecution(!a_state.inStream);
 		a_state.host->SetRetiredCallback([self = &a_state](std::uint64_t a_submissions) { self->retiredSubmissions.store(a_submissions, std::memory_order_release); });
+		if (a_state.inStream) {
+			if ((*a_state.device)->CreateTimeline(a_state.nativeTimelines, 0, "CS native timeline lookup") != rhi::Result::Ok || !a_state.nativeTimelines)
+				return Disable("BasicRHI could not create a timeline on DXVK's Vulkan device");
+			a_state.StartStream();
+		}
 	} catch (const std::exception& e) {
 		return Disable(fmt::format("graph host creation failed: {}", e.what()));
 	}
@@ -343,7 +354,13 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 		return false;
 	MoveOwnerThread();
 	try {
-		impl->host->ExecuteFrame(nullptr, a_commit, static_cast<std::uint32_t>(a_segment));
+		if (impl->inStream) {
+			impl->host->SubmitEpoch(static_cast<std::uint32_t>(a_segment), a_commit);
+			if (!impl->EmitEpoch(impl->host->TakeExternalExecution()))
+				throw std::runtime_error("DXVK took no commands for it");
+		} else {
+			impl->host->ExecuteFrame(nullptr, a_commit, static_cast<std::uint32_t>(a_segment));
+		}
 	} catch (const std::exception& e) {
 		logger::error("[ORG] Epoch {} failed: {}", static_cast<std::uint32_t>(a_segment), e.what());
 		Shutdown();
@@ -383,6 +400,8 @@ void RenderGraphRuntime::SealPresented()
 	MoveOwnerThread();
 	RenderGraph::Programs::Collect();
 	try {
+		if (impl->inStream)
+			impl->PaceFrame();
 		impl->host->SealSubmitted();
 		std::erase_if(impl->releases, [retired = impl->retiredSubmissions.load(std::memory_order_acquire)](const auto& a_release) { return a_release.first <= retired; });
 	} catch (const std::exception& e) {
@@ -411,7 +430,13 @@ void RenderGraphRuntime::Shutdown()
 	DxvkExports::Get().setDeviceTeardownCallback(nullptr, nullptr);
 	// Graph work in DXVK's stream must reach the queue before the host waits on its timelines.
 	// If DXVK dropped it the wait would never end, so leak the graph as at process exit.
-	if (!state->WaitForStreamSubmissions(std::chrono::seconds(5))) {
+	bool reachedQueue = state->WaitForStreamSubmissions(std::chrono::seconds(5));
+	if (reachedQueue && state->streamPointValue) {
+		if (!state->deviceEnding)
+			globals::d3d::context->Flush();
+		reachedQueue = state->WaitForStreamPoint(state->streamPointValue, std::chrono::seconds(5));
+	}
+	if (!reachedQueue) {
 		logger::warn("[ORG] Queued render graph submissions never reached the queue; leaking the graph");
 		rhi::vulkan::abandon_device(state->device->Get());
 		(void)state.release();
@@ -422,6 +447,9 @@ void RenderGraphRuntime::Shutdown()
 		state->host.reset();
 		state->releases.clear();
 		state->orgRuntime.reset();
+		state->nativeTimelines.Reset();
+		if (state->streamPoint)
+			state->destroySemaphore(state->vkDevice, state->streamPoint, nullptr);
 	} catch (const std::exception& e) {
 		logger::error("[ORG] Render graph shutdown failed: {}", e.what());
 	}
@@ -431,7 +459,13 @@ void RenderGraphRuntime::Shutdown()
 void RenderGraphRuntime::Impl::OnDxvkTeardown(void*, VkDevice)
 {
 	logger::info("[ORG] DXVK is destroying its device; retiring the render graph first");
-	RenderGraphRuntime::Get().Shutdown();
+	auto& runtime = RenderGraphRuntime::Get();
+	{
+		const std::scoped_lock lock(runtime.ownerLock);
+		if (runtime.impl)
+			runtime.impl->deviceEnding = true;
+	}
+	runtime.Shutdown();
 }
 #else
 #	include "RenderGraph/RenderGraphRuntime.h"

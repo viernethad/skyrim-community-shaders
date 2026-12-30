@@ -37,7 +37,7 @@ namespace
 		ShaderBindings::Latch constants;
 	};
 
-	/** @brief One heightmap. Immutable, but for refreshing. */
+	/** @brief One heightmap. */
 	struct UpdateSpec
 	{
 		std::shared_ptr<const ComputeProgram> program;
@@ -47,8 +47,6 @@ namespace
 		// The images belong to these.
 		winrt::com_ptr<ID3D11Texture2D> d3d11HeightMap, d3d11ShadowHeights;
 		std::uint32_t maxDispatches = 0;
-		// Render thread. Whether the current run has more than one stripe.
-		mutable bool refreshing = false;
 	};
 
 	struct UpdateBindings
@@ -59,7 +57,6 @@ namespace
 	struct UpdateFrame
 	{
 		std::shared_ptr<const UpdateSpec> spec;
-		bool runs = true;
 		bool operator==(const UpdateFrame&) const = default;
 	};
 
@@ -77,12 +74,15 @@ namespace
 			return { a_builder.ShaderResource(spec->heightMap).View(), a_builder.UnorderedAccess(spec->shadowHeights).View() };
 		}
 
-		UpdateFrame Prepare(const UpdateBindings&, const org::PassPrepareContext&) const { return { spec, !Refresh || spec->refreshing }; }
+		UpdateFrame Prepare(const UpdateBindings&, const org::PassPrepareContext&) const { return { spec }; }
+
+		static bool SkipsAtExecution(const UpdateBindings&, const UpdateFrame& a_frame, const org::PassRecordContext& a_recording)
+		{
+			return Refresh && !a_frame.spec->gate->IsOpen(a_recording.Run(), 1);
+		}
 
 		static void Record(const UpdateBindings& a_bindings, const UpdateFrame& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.runs)
-				return;
 			const auto& spec = *a_frame.spec;
 			const org::RunRef run = a_recording.Run();
 			const std::uint32_t first = Refresh ? 1 : 0;
@@ -117,14 +117,15 @@ namespace
 
 		void GatherStructuralPasses(org::RenderGraph&, std::vector<org::RenderGraph::ExternalPassDesc>& a_passes) override
 		{
-			const auto add = [&](const char* a_name, std::shared_ptr<org::RenderPass> a_pass) {
+			const auto add = [&](const char* a_name, std::shared_ptr<org::RenderPass> a_pass, bool a_recordAtExecution) {
 				auto pass = org::RenderGraph::ExternalPassDesc::Compute(a_name, std::move(a_pass));
 				pass.keepOrder = true;
+				pass.recordAtExecution = a_recordAtExecution;
 				a_passes.push_back(std::move(pass));
 			};
-			add("cs.terrain-shadows.update", std::make_shared<ShadowUpdatePass<false>>(spec));
+			add("cs.terrain-shadows.update", std::make_shared<ShadowUpdatePass<false>>(spec), false);
 			if (spec->maxDispatches > 1)
-				add("cs.terrain-shadows.refresh", std::make_shared<ShadowUpdatePass<true>>(spec));
+				add("cs.terrain-shadows.refresh", std::make_shared<ShadowUpdatePass<true>>(spec), true);
 		}
 
 	private:
@@ -227,10 +228,11 @@ bool ORGTerrainShadows::Submit(std::span<const Constants> a_dispatches, std::uin
 	const auto& spec = *impl->current;
 	const auto dispatches = a_dispatches.first((std::min)(a_dispatches.size(), std::size_t{ spec.maxDispatches }));
 	return RenderGraphRuntime::Get().ExecuteEpoch(RenderGraphRuntime::Segment::TerrainShadows, [&](org::RenderGraph&) {
-		spec.latch->Write(RenderGraph::RunGate::Current(), 0, std::as_bytes(dispatches));
+		const auto run = RenderGraph::RunGate::Current();
+		spec.gate->Close(run);
+		spec.latch->Write(run, 0, std::as_bytes(dispatches));
 		for (std::uint32_t i = 0; i < dispatches.size(); ++i)
 			spec.gate->OpenDispatch(i, a_groups);
-		spec.refreshing = dispatches.size() > 1;
 	});
 }
 #else

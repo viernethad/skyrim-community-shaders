@@ -360,13 +360,14 @@ namespace
 
 		CopyFrame Prepare(const CopyBindings&, const org::PassPrepareContext&) const { return { plan }; }
 
-		// The runtime records an epoch after its commit, and without a Revision anew each time, so the gate is known here. CS, which
-		// keeps recordings, asks it in SkipsAtExecution.
+		static bool SkipsAtExecution(const CopyBindings&, const CopyFrame& a_frame, const org::PassRecordContext& a_recording)
+		{
+			return !a_frame.plan->gate->IsOpen(a_recording.Run(), a_frame.plan->entry);
+		}
+
 		static void Record(const CopyBindings& a_bindings, const CopyFrame& a_frame, org::PassRecordContext& a_recording)
 		{
 			const auto& current = *a_frame.plan;
-			if (!current.gate->IsOpen(a_recording.Run(), current.entry))
-				return;
 			const auto target = a_recording.Resolve(a_bindings.target).GetHandle();
 			for (const auto& region : current.regions)
 				a_recording.Commands().CopyTextureRegion({ .texture = target, .mip = region.targetMip, .arraySlice = region.face },
@@ -599,13 +600,14 @@ namespace
 
 		void GatherStructuralPasses(org::RenderGraph&, std::vector<org::RenderGraph::ExternalPassDesc>& a_passes) override
 		{
-			const auto add = [&](const char* a_name, std::shared_ptr<org::RenderPass> a_pass) {
+			const auto add = [&](const char* a_name, std::shared_ptr<org::RenderPass> a_pass, bool a_recordAtExecution = false) {
 				auto desc = org::RenderGraph::ExternalPassDesc::Compute(a_name, std::move(a_pass));
+				desc.recordAtExecution = a_recordAtExecution;
 				desc.keepOrder = true;
 				a_passes.push_back(std::move(desc));
 			};
 			const auto compute = [&](const char* a_name, std::shared_ptr<const Plan> a_plan) { add(a_name, std::make_shared<GatedComputePass>(std::move(a_plan))); };
-			const auto copy = [&](const char* a_name, std::shared_ptr<const CopyPlan> a_plan) { add(a_name, std::make_shared<CopyPass>(std::move(a_plan))); };
+			const auto copy = [&](const char* a_name, std::shared_ptr<const CopyPlan> a_plan) { add(a_name, std::make_shared<CopyPass>(std::move(a_plan)), true); };
 			if (ReadsSharedConstants(task))
 				add("cs.dyncubemaps.shared-constants", SharedConstants::MakeUploadPass(SegmentOf(task)));
 			switch (task) {
