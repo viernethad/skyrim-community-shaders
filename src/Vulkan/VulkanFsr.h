@@ -86,6 +86,7 @@ private:
 	ffxFunctions amd{};
 	bool loaded = false;
 	bool failed = false;
+	std::uint64_t upscaled = 0, notServed = 0;
 	std::optional<Setup> setup;
 	std::array<ffxContext, kEyes> contexts{};
 	std::vector<Retired> retired;

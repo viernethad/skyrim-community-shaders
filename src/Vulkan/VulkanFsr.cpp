@@ -213,8 +213,10 @@ bool VulkanFsr::Upscale(const Setup& a_setup, std::span<const Eye> a_eyes, bool 
 	auto& interop = DxvkInterop::Get();
 	if (!interop.Initialize(a_device))
 		return Fail("no Vulkan device behind D3D11");
-	if (setup != a_setup && (!a_mayCreateContexts || !LoadLibraries() || !CreateContexts(a_setup)))
+	if (setup != a_setup && (!a_mayCreateContexts || !LoadLibraries() || !CreateContexts(a_setup))) {
+		++notServed;
 		return false;
+	}
 	++frame;
 	DestroyRetired();
 
@@ -271,7 +273,10 @@ bool VulkanFsr::Upscale(const Setup& a_setup, std::span<const Eye> a_eyes, bool 
 	if (result != FFX_API_RETURN_OK)
 		return Fail("upscaling failed", result);
 	if (!submitted)
+	{
+		++notServed;
 		return interop.IsAvailable() ? false : Fail("the submission failed");
+	}
 
 	for (const auto& eye : a_eyes) {
 		if (outputs[eye.index] == eye.output)
@@ -279,6 +284,9 @@ bool VulkanFsr::Upscale(const Setup& a_setup, std::span<const Eye> a_eyes, bool 
 		const D3D11_BOX area{ 0, 0, 0, eye.parameters.upscaleSize.width, eye.parameters.upscaleSize.height, 1 };
 		a_context->CopySubresourceRegion(eye.output, 0, 0, 0, 0, outputs[eye.index], 0, &area);
 	}
+	// Proves in the log that this path does the work, and not only started.
+	if (++upscaled % 2000 == 0)
+		logger::info("[Vulkan FSR] {} upscales done, {} calls not served.", upscaled, notServed);
 	return true;
 }
 

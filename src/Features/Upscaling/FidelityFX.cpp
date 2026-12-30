@@ -3682,6 +3682,11 @@ FidelityFX::LifecycleResult FidelityFX::ExecuteRuntimeUpscalerBatch(
 
 		const auto dispatchPath = GetRuntimeUpscalerProviderFramePath(a_plan.requestedVersion);
 		const auto dispatchResult = DispatchRuntimeUpscalerBatch(a_regions, dispatchPath, a_compositorSubmit);
+#ifdef CSX_VULKAN_ENABLED
+		static std::uint64_t besideVulkan = 0;
+		if (VulkanFsr::IsRequested() && (++besideVulkan == 1 || besideVulkan % 2000 == 0))
+			logger::info("[Vulkan FSR] Direct3D 12 upscaled instead: {} times.", besideVulkan);
+#endif
 		if (dispatchResult == LifecycleResult::Ready)
 			RecordRuntimeUpscalerFramePath(dispatchPath);
 		return dispatchResult;
