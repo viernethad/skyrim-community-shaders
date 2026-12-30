@@ -5,6 +5,7 @@
 #	include "RenderGraph/Async/Lanes.h"
 #	include "RenderGraph/ProgramService.h"
 
+#	include <Render/Runtime/IUploadService.h>
 #	include <Render/Runtime/OpenRenderGraphSettings.h>
 #	include <rhi_feature_info.h>
 
@@ -199,6 +200,7 @@ bool RenderGraphRuntime::Disable(std::string a_reason)
 
 bool RenderGraphRuntime::Initialize()
 {
+	const std::scoped_lock lock(ownerLock);
 	if (attempted)
 		return IsActive();
 	attempted = true;
@@ -330,8 +332,10 @@ void RenderGraphRuntime::ReleaseAtShutdown(std::function<void()> a_release)
 
 bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<void(org::RenderGraph&)>& a_commit)
 {
+	const std::scoped_lock lock(ownerLock);
 	if (!IsActive())
 		return false;
+	MoveOwnerThread();
 	try {
 		impl->host->ExecuteFrame(nullptr, a_commit, static_cast<std::uint32_t>(a_segment));
 	} catch (const std::exception& e) {
@@ -347,10 +351,22 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 	return true;
 }
 
+void RenderGraphRuntime::MoveOwnerThread()
+{
+	const auto self = std::this_thread::get_id();
+	if (impl->streamThread.exchange(self, std::memory_order_relaxed) == self)
+		return;
+	impl->host->SetOwnerThread();
+	if (auto* uploads = impl->host->Uploads())
+		uploads->SetOwnerThread();
+}
+
 void RenderGraphRuntime::SealPresented()
 {
+	const std::scoped_lock lock(ownerLock);
 	if (!IsActive())
 		return;
+	MoveOwnerThread();
 	try {
 		impl->host->SealSubmitted();
 		std::erase_if(impl->releases, [retired = impl->retiredSubmissions.load(std::memory_order_acquire)](const auto& a_release) { return a_release.first <= retired; });
@@ -368,6 +384,7 @@ bool RenderGraphRuntime::DescribeResource(IUnknown* a_object, DxvkOrgInteropReso
 
 void RenderGraphRuntime::Shutdown()
 {
+	const std::scoped_lock lock(ownerLock);
 	if (!impl)
 		return;
 	auto state = std::move(impl);

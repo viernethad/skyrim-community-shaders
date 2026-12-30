@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 
 struct DxvkOrgInteropResourceInfo;
@@ -96,6 +97,13 @@ private:
 	bool MakeGraphHost(Impl& a_state);
 	void StartShaderCompiler(Impl& a_state);
 
+	/**
+	 * @brief Makes the calling thread the owner of the host and of DXVK's stream. Skyrim sets up, loads and renders on different
+	 * threads, one after the other.
+	 */
+	void MoveOwnerThread();
+
+	std::recursive_mutex ownerLock;
 	std::unique_ptr<Impl> impl;
 	std::string disabledReason;
 	bool attempted = false;

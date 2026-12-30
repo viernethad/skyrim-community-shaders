@@ -24,7 +24,7 @@ struct RenderGraphRuntime::Impl
 	/** @brief ReleaseAfterGpu's owners, with the last submission that may use them. */
 	std::vector<std::pair<std::uint64_t, std::shared_ptr<const void>>> releases;
 	std::vector<std::function<void()>> shutdownReleases;
-	std::thread::id streamThread;
+	std::atomic<std::thread::id> streamThread;
 	std::atomic<std::uint64_t> streamEnqueued{ 0 };
 	std::atomic<std::uint64_t> streamSubmitted{ 0 };
 	std::atomic<VkResult> streamFailure{ VK_SUCCESS };

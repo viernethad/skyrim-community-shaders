@@ -35,7 +35,7 @@ VkResult RenderGraphRuntime::Impl::Submit(void* a_user, VkQueue, const VkSubmitI
 {
 	auto* self = static_cast<Impl*>(a_user);
 	// From another thread the work would either jump ahead of the D3D11 commands or wait for them.
-	if (std::this_thread::get_id() != self->streamThread) {
+	if (std::this_thread::get_id() != self->streamThread.load(std::memory_order_relaxed)) {
 		logger::error("[ORG] A graphics-queue submission came from another thread than the render thread");
 		return VK_ERROR_UNKNOWN;
 	}
