@@ -417,6 +417,13 @@ target_include_directories(
         ${DETOURS_INCLUDE_DIRS}
 )
 
+# Vulkan passes on DXVK's device. Off unless a folder with the Khronos headers is given.
+set(CSX_VULKAN_HEADERS "" CACHE PATH "Folder that contains vulkan/vulkan_core.h")
+if(CSX_VULKAN_HEADERS)
+    target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE "${CSX_VULKAN_HEADERS}")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE CSX_VULKAN_ENABLED)
+endif()
+
 target_link_libraries(
     ${PROJECT_NAME}
     PRIVATE

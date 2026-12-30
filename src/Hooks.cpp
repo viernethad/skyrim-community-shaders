@@ -52,6 +52,7 @@
 #include "State.h"
 #include "TruePBR.h"
 #include "Util.h"
+#include "Vulkan/DxvkInteropSelfTest.h"
 #include "Utils/ShaderDescriptor.h"
 #include <detours/detours.h>
 #include <utility>
@@ -1905,6 +1906,7 @@ struct IDXGISwapChain_Present
 		globals::features::performanceOverlay.UpdateRenderTargetCapture();
 		globals::features::screenshotFeature.OnBeforePresent(This);
 		globals::features::screenshotFeature.DrawPostCaptureIndicator();
+		DxvkInteropSelfTest::RunFrame();
 
 		const uint64_t beforePresentTicks = frameDiagActive ? ReadFrameDiagCounterTicks() : 0;
 		HRESULT retval;
