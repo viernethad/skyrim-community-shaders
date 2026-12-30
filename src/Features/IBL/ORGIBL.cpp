@@ -159,7 +159,7 @@ namespace
 
 struct ORGIBL::Impl
 {
-	std::shared_ptr<const ComputeProgram> program;
+	RenderGraph::Programs::Compute program;
 	org::OwnedDescriptorBinding sampler;
 	std::array<Textures, kEntries> wanted;
 	// Null while the wanted textures cannot be imported.
@@ -175,7 +175,7 @@ struct ORGIBL::Impl
 			runtime.ReleaseAfterGpu(std::exchange(current, nullptr));
 		}
 		auto spec = std::make_shared<ProjectionSpec>();
-		spec->program = program;
+		spec->program = program.Get();
 		spec->sampler = sampler;
 		spec->textures = wanted;
 		spec->gate = RenderGraph::RunGate::Create("IBL::ProjectionGate", kEntries);
@@ -221,11 +221,11 @@ void ORGIBL::Setup(bool a_dynamicCubemaps)
 	if (a_dynamicCubemaps)
 		desc.defines.push_back({ L"DYNAMIC_CUBEMAPS", L"" });
 	auto state = std::make_unique<Impl>();
-	state->program = RenderGraph::Programs::Load(desc);
+	state->program = RenderGraph::Programs::Queue("IBL", std::move(desc));
 	// Deferred::linearSampler.
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	if (!state->program || !state->sampler) {
-		logger::warn("[ORG] IBL stays on D3D11: its {} could not be made", state->program ? "sampler" : "program");
+		logger::warn("[ORG] IBL stays on D3D11: {}", state->program ? "its sampler could not be made" : "the graph has no shader compiler");
 		return;
 	}
 	impl = std::move(state);
@@ -234,7 +234,7 @@ void ORGIBL::Setup(bool a_dynamicCubemaps)
 
 bool ORGIBL::Project(const Projection* a_environment, const Projection& a_sky)
 {
-	if (!impl || !RenderGraphRuntime::Get().IsActive())
+	if (!impl || !RenderGraphRuntime::Get().IsActive() || !impl->program.Ready())
 		return false;
 	const std::array<const Projection*, kEntries> projections{ a_environment, &a_sky };
 	auto wanted = impl->wanted;

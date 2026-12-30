@@ -1,4 +1,5 @@
 #include "ScreenSpaceShadows.h"
+#include "ScreenSpaceShadows/ORGScreenSpaceShadows.h"
 #include "Menu/SettingsPage.h"
 #include "ReverseZ.h"
 
@@ -498,8 +499,6 @@ void ScreenSpaceShadows::DrawShadows()
 		return { projectedLight.x, projectedLight.y, projectedLight.z, projectedLight.w };
 	};
 
-	auto lightProjectionF = CalculateLightProjection(0);
-
 	float2 renderSize = Util::ConvertToDynamic(state->screenSize);
 	int viewportSize[2] = { (int)renderSize.x, (int)renderSize.y };
 
@@ -507,23 +506,12 @@ void ScreenSpaceShadows::DrawShadows()
 
 	const FoveatedShadowState foveatedState = ResolveFoveatedShadowState(bendSettings, enableStereoSync);
 
-	const SKSE::stl::scope_exit clearRaymarchState([&] { ClearShadowComputeState(context, true); });
-	// Setup common render state.
 	// SSS always uses 24/32-bit depth, never the R16_UNORM half-precision path.
 	// With active TerrainBlending depth the SRV is R32_FLOAT (blendedDepthTexture);
 	// otherwise, the game's kPOST_ZPREPASS_COPY (R24_UNORM_X8_TYPELESS).
 	// The shader's DepthTexture declaration is conditional on TERRAIN_BLENDING:
 	// `<float>` for the R32_FLOAT path, `<unorm float>` for the R24_UNORM path.
 	auto* depthSRV = Util::GetCurrentSceneDepthSRV(false);
-	context->CSSetShaderResources(0, 1, &depthSRV);
-
-	auto uav = screenSpaceShadowsTexture->uav.get();
-	context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
-
-	context->CSSetSamplers(0, 1, &pointBorderSampler);
-
-	auto buffer = raymarchCB->CB();
-	context->CSSetConstantBuffers(1, 1, &buffer);
 
 	auto viewport = globals::game::graphicsState;
 
@@ -554,34 +542,27 @@ void ScreenSpaceShadows::DrawShadows()
 		dynamicRes.y = std::clamp(dynamicRes.y, 0.25f, 2.0f);
 	}
 
-	auto* raymarchLeft = GetComputeRaymarch();
 	const bool stereoReprojectActive =
 		enableStereoSync &&
 		HasStereoSyncResources(renderSize) &&
 		useStereoReproject &&
 		GetStereoReprojectCS();
-	ID3D11ComputeShader* raymarchRight = !stereoReprojectActive ? GetComputeRaymarchRight() : nullptr;
-	if (!raymarchLeft || (!stereoReprojectActive && !raymarchRight))
-		return;
 
-	uint maxCompiledSamples = compiledSampleCount > 0 ? compiledSampleCount : GetScaledSampleCount(false);
-
+	const uint maxCompiledSamples = GetScaledSampleCount(false);
 	uint dynamicSampleCount = std::min(GetScaledSampleCount(true), maxCompiledSamples);
 	dynamicSampleCount = std::max(dynamicSampleCount, 1u);
 	uint dynamicReadCount = (dynamicSampleCount / 64 + 2);
-	auto DispatchEye = [&](ID3D11ComputeShader* shader, uint32_t eyeIndex, const float* lightProj,
-						   float invTexSizeX, float invTexSizeY) {
-		CS_GPU_PASS_INDEXED(eyeIndex,
-			"ScreenSpaceShadows::RayMarch(Left Eye)", "ScreenSpaceShadows::RayMarch(Right Eye)");
+	const float invTexSizeX = 1.0f / (float)viewportSize[0];
+	const float invTexSizeY = 1.0f / (float)viewportSize[1];
 
-		context->CSSetShader(shader, nullptr, 0);
-
+	auto BuildDispatches = [&](uint32_t eyeIndex) {
+		Dispatches result{};
 		int minRenderBounds[2] = { 0, 0 };
 		int maxRenderBounds[2] = { viewportSize[0], viewportSize[1] };
 		if (foveatedState.active) {
 			const auto bounds = BuildFoveatedBounds(foveatedState, eyeIndex, 0u, static_cast<uint32_t>(viewportSize[0]), static_cast<uint32_t>(viewportSize[1]));
 			if (bounds.maxX <= bounds.minX || bounds.maxY <= bounds.minY)
-				return;
+				return result;
 
 			minRenderBounds[0] = bounds.minX;
 			minRenderBounds[1] = bounds.minY;
@@ -589,68 +570,106 @@ void ScreenSpaceShadows::DrawShadows()
 			maxRenderBounds[1] = bounds.maxY;
 		}
 
-		auto dispatchList = Bend::BuildDispatchList(const_cast<float*>(lightProj), viewportSize, minRenderBounds, maxRenderBounds);
+		auto lightProj = CalculateLightProjection(eyeIndex);
+		auto dispatchList = Bend::BuildDispatchList(lightProj.data(), viewportSize, minRenderBounds, maxRenderBounds);
 
-		for (int i = 0; i < dispatchList.DispatchCount; i++) {
-			auto dispatchData = dispatchList.Dispatch[i];
+		result.count = static_cast<uint32_t>(dispatchList.DispatchCount);
+		for (uint32_t i = 0; i < result.count; i++) {
+			const auto& dispatchData = dispatchList.Dispatch[i];
+			auto& data = result.constants[i];
+			data.LightCoordinate[0] = dispatchList.LightCoordinate_Shader[0];
+			data.LightCoordinate[1] = dispatchList.LightCoordinate_Shader[1];
+			data.LightCoordinate[2] = dispatchList.LightCoordinate_Shader[2];
+			data.LightCoordinate[3] = dispatchList.LightCoordinate_Shader[3];
 
+			data.WaveOffset[0] = dispatchData.WaveOffset_Shader[0];
+			data.WaveOffset[1] = dispatchData.WaveOffset_Shader[1];
+
+			data.FarDepthValue = globals::features::reverseZ.GetFarDepth();
+			data.NearDepthValue = globals::features::reverseZ.GetNearDepth();
+
+			data.DynamicRes = dynamicRes;
+			data.DynamicSampleCount = dynamicSampleCount;
+			data.DynamicReadCount = dynamicReadCount;
+			data.FoveatedData0[0] = foveatedState.centerScale;
+			data.FoveatedData0[1] = foveatedState.centerFeather;
+			data.FoveatedData0[2] = foveatedState.centerHorizontalScale;
+			data.FoveatedData0[3] = foveatedState.active ? 1.0f : 0.0f;
+			const auto centerOffset = foveatedState.centerOffsets[std::min<size_t>(eyeIndex, foveatedState.centerOffsets.size() - 1)];
+			data.FoveatedCenterOffset[0] = centerOffset.x;
+			data.FoveatedCenterOffset[1] = centerOffset.y;
+			data.FoveatedCenterOffset[2] = 0.0f;
+			data.FoveatedCenterOffset[3] = 0.0f;
+
+			data.InvDepthTextureSize[0] = invTexSizeX;
+			data.InvDepthTextureSize[1] = invTexSizeY;
+
+			data.settings = bendSettings;
+
+			for (int axis = 0; axis < 3; axis++)
+				result.groups[i][axis] = static_cast<uint32_t>(dispatchData.WaveCount[axis]);
+		}
+		return result;
+	};
+
+	std::array<Dispatches, 2> eyes{ BuildDispatches(0), {} };
+	if (!stereoReprojectActive)
+		eyes[1] = BuildDispatches(1);
+
+	// The stereo passes swap the shadow texture with their scratch texture every frame, so they keep the raymarch on D3D11 too.
+	if (!enableStereoSync &&
+		ORGScreenSpaceShadows::Get().Raymarch({ .depth = depthSRV,
+			.output = screenSpaceShadowsTexture->uav.get(),
+			.sampleCount = maxCompiledSamples,
+			.terrainBlendingDepth = UseTerrainBlendingDepth(),
+			.cameraData = Util::GetCameraData(),
+			.eyes = eyes }))
+		return;
+
+	auto* raymarchLeft = GetComputeRaymarch();
+	ID3D11ComputeShader* raymarchRight = !stereoReprojectActive ? GetComputeRaymarchRight() : nullptr;
+	if (!raymarchLeft || (!stereoReprojectActive && !raymarchRight))
+		return;
+
+	const SKSE::stl::scope_exit clearRaymarchState([&] { ClearShadowComputeState(context, true); });
+	context->CSSetShaderResources(0, 1, &depthSRV);
+
+	auto uav = screenSpaceShadowsTexture->uav.get();
+	context->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
+
+	context->CSSetSamplers(0, 1, &pointBorderSampler);
+
+	auto buffer = raymarchCB->CB();
+	context->CSSetConstantBuffers(1, 1, &buffer);
+
+	auto DispatchEye = [&](ID3D11ComputeShader* shader, uint32_t eyeIndex) {
+		CS_GPU_PASS_INDEXED(eyeIndex,
+			"ScreenSpaceShadows::RayMarch(Left Eye)", "ScreenSpaceShadows::RayMarch(Right Eye)");
+
+		context->CSSetShader(shader, nullptr, 0);
+
+		const auto& dispatches = eyes[eyeIndex];
+		for (uint32_t i = 0; i < dispatches.count; i++) {
 			{
 				CS_GPU_PASS("SSS::RayMarch::DispatchEyeCB");
-
-				RaymarchCB data{};
-				data.LightCoordinate[0] = dispatchList.LightCoordinate_Shader[0];
-				data.LightCoordinate[1] = dispatchList.LightCoordinate_Shader[1];
-				data.LightCoordinate[2] = dispatchList.LightCoordinate_Shader[2];
-				data.LightCoordinate[3] = dispatchList.LightCoordinate_Shader[3];
-
-				data.WaveOffset[0] = dispatchData.WaveOffset_Shader[0];
-				data.WaveOffset[1] = dispatchData.WaveOffset_Shader[1];
-
-				data.FarDepthValue = globals::features::reverseZ.GetFarDepth();
-				data.NearDepthValue = globals::features::reverseZ.GetNearDepth();
-
-				data.DynamicRes = dynamicRes;
-				data.DynamicSampleCount = dynamicSampleCount;
-				data.DynamicReadCount = dynamicReadCount;
-				data.FoveatedData0[0] = foveatedState.centerScale;
-				data.FoveatedData0[1] = foveatedState.centerFeather;
-				data.FoveatedData0[2] = foveatedState.centerHorizontalScale;
-				data.FoveatedData0[3] = foveatedState.active ? 1.0f : 0.0f;
-				const auto centerOffset = foveatedState.centerOffsets[std::min<size_t>(eyeIndex, foveatedState.centerOffsets.size() - 1)];
-				data.FoveatedCenterOffset[0] = centerOffset.x;
-				data.FoveatedCenterOffset[1] = centerOffset.y;
-				data.FoveatedCenterOffset[2] = 0.0f;
-				data.FoveatedCenterOffset[3] = 0.0f;
-
-				data.InvDepthTextureSize[0] = invTexSizeX;
-				data.InvDepthTextureSize[1] = invTexSizeY;
-
-				data.settings = bendSettings;
-
-				raymarchCB->Update(data);
+				raymarchCB->Update(dispatches.constants[i]);
 			}
 
 			{
 				CS_GPU_PASS("SSS::RayMarch::DispatchEyeSweep");
-				context->Dispatch(dispatchData.WaveCount[0], dispatchData.WaveCount[1], dispatchData.WaveCount[2]);
+				context->Dispatch(dispatches.groups[i][0], dispatches.groups[i][1], dispatches.groups[i][2]);
 			}
 		}
 	};
 
-	float InvTexSizeX = 1.0f / (float)viewportSize[0];
-	float InvTexSizeY = 1.0f / (float)viewportSize[1];
-
 	{
 		CS_GPU_PASS("SSS::LeftEye");
-		DispatchEye(raymarchLeft, 0, lightProjectionF.data(), InvTexSizeX, InvTexSizeY);
+		DispatchEye(raymarchLeft, 0);
 	}
 
 	if (!stereoReprojectActive) {
-		auto lightProjectionRightF = CalculateLightProjection(1);
-		{
-			CS_GPU_PASS("SSS::RightEye");
-			DispatchEye(raymarchRight, 1, lightProjectionRightF.data(), InvTexSizeX, InvTexSizeY);
-		}
+		CS_GPU_PASS("SSS::RightEye");
+		DispatchEye(raymarchRight, 1);
 	}
 }
 
@@ -938,6 +957,7 @@ void ScreenSpaceShadows::SetupResources()
 		}
 	}
 	shadowDispatchFailed.store(false, std::memory_order_relaxed);
+	ORGScreenSpaceShadows::Get().Setup(GetScaledSampleCount(false), UseTerrainBlendingDepth());
 }
 
 void ScreenSpaceShadows::SetupRenderTargetResources()

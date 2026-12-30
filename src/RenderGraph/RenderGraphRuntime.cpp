@@ -356,6 +356,12 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 	return true;
 }
 
+void RenderGraphRuntime::FinishSetup()
+{
+	if (IsActive())
+		RenderGraph::Programs::JoinSetup("the end of setup");
+}
+
 void RenderGraphRuntime::MoveOwnerThread()
 {
 	const auto self = std::this_thread::get_id();
@@ -372,6 +378,7 @@ void RenderGraphRuntime::SealPresented()
 	if (!IsActive())
 		return;
 	MoveOwnerThread();
+	RenderGraph::Programs::Collect();
 	try {
 		impl->host->SealSubmitted();
 		std::erase_if(impl->releases, [retired = impl->retiredSubmissions.load(std::memory_order_acquire)](const auto& a_release) { return a_release.first <= retired; });
@@ -392,6 +399,8 @@ void RenderGraphRuntime::Shutdown()
 	const std::scoped_lock lock(ownerLock);
 	if (!impl)
 		return;
+	// Its builds use the device and the compiler.
+	RenderGraph::Programs::Stop();
 	auto state = std::move(impl);
 	disabledReason = "shut down";
 	for (const auto& release : state->shutdownReleases)
@@ -437,6 +446,7 @@ RenderGraphRuntime& RenderGraphRuntime::Get()
 bool RenderGraphRuntime::Requested() { return false; }
 void RenderGraphRuntime::RequestDeviceFeatures() {}
 bool RenderGraphRuntime::Initialize() { return false; }
+void RenderGraphRuntime::FinishSetup() {}
 void RenderGraphRuntime::Shutdown() {}
 bool RenderGraphRuntime::IsActive() const { return false; }
 const std::string& RenderGraphRuntime::GetDisabledReason() const { return disabledReason; }

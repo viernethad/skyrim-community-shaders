@@ -41,6 +41,7 @@ public:
 	{
 		TerrainShadows,      // ORGTerrainShadows, in the feature's EarlyPrepass
 		ImageBasedLighting,  // ORGIBL, in the feature's Prepass
+		ScreenSpaceShadows,  // ORGScreenSpaceShadows, in the feature's Prepass
 		SelfTest,            // RenderGraph::Testing::GraphSelfTest, before Present
 		Count
 	};
@@ -55,6 +56,9 @@ public:
 
 	/** @brief Adopts DXVK's Vulkan device and makes the graph host. Render thread, once the D3D11 device exists. Tries once. */
 	bool Initialize();
+
+	/** @brief Render thread, once every feature has set up: waits for the programs they queued (ProgramService.h). */
+	void FinishSetup();
 
 	/** @brief Waits for the graph's work and releases it. DXVK calls it before it destroys its device. */
 	void Shutdown();

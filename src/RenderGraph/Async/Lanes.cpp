@@ -5,16 +5,21 @@
 
 namespace RenderGraph::Frame
 {
+	Executor& SharedExecutor()
+	{
+		static auto* executor = [] {
+			Executor::Desc desc;
+			desc.workers = std::clamp(Executor::ProcessCpus() / 2, 2u, 4u);
+			desc.namePrefix = "CS";
+			return new Executor(std::move(desc));
+		}();
+		return *executor;
+	}
+
 	std::shared_ptr<org::runtime::ITaskService> OrgTaskService()
 	{
-		static auto* service = [] {
-			org::async::TbbScheduler::Desc desc;
-			desc.workers = 2;
-			desc.namePrefix = "CS";
-			auto* scheduler = new org::async::TbbScheduler(std::move(desc));
-			return new std::shared_ptr<org::runtime::ITaskService>(org::async::CreateSchedulerTaskService(*scheduler,
-				{ [](std::string_view a_error) { logger::error("[ORG] {}", a_error); } }));
-		}();
+		static auto* service = new std::shared_ptr<org::runtime::ITaskService>(org::async::CreateSchedulerTaskService(SharedExecutor(),
+			{ [](std::string_view a_error) { logger::error("[ORG] {}", a_error); } }));
 		return *service;
 	}
 }

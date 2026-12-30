@@ -149,7 +149,7 @@ namespace
 
 struct ORGTerrainShadows::Impl
 {
-	std::shared_ptr<const ComputeProgram> program;
+	RenderGraph::Programs::Compute program;
 	std::shared_ptr<const UpdateSpec> current;
 };
 
@@ -167,9 +167,9 @@ void ORGTerrainShadows::Setup()
 {
 	if (impl || !RenderGraphRuntime::Get().IsActive())
 		return;
-	auto program = RenderGraph::Programs::Load({ .source = kShader, .constantWords = ShaderBindings::Words<ShadowUpdateBlock>(), .commonDefines = false });
+	auto program = RenderGraph::Programs::Queue("Terrain Shadows", { .source = kShader, .constantWords = ShaderBindings::Words<ShadowUpdateBlock>(), .commonDefines = false });
 	if (!program) {
-		logger::warn("[ORG] Terrain Shadows stays on D3D11: its program could not be built");
+		logger::warn("[ORG] Terrain Shadows stays on D3D11: the graph has no shader compiler");
 		return;
 	}
 	impl = std::make_unique<Impl>();
@@ -180,7 +180,7 @@ void ORGTerrainShadows::Setup()
 bool ORGTerrainShadows::SetHeightmap(ID3D11Texture2D* a_heightMap, ID3D11Texture2D* a_shadowHeights)
 {
 	auto& runtime = RenderGraphRuntime::Get();
-	if (!impl || !runtime.IsActive() || !a_heightMap || !a_shadowHeights)
+	if (!impl || !runtime.IsActive() || !a_heightMap || !a_shadowHeights || !impl->program.Ready())
 		return false;
 	if (impl->current) {
 		runtime.Host()->RemoveExtension(kClientId);
@@ -195,7 +195,7 @@ bool ORGTerrainShadows::SetHeightmap(ID3D11Texture2D* a_heightMap, ID3D11Texture
 	}
 	try {
 		auto spec = std::make_shared<UpdateSpec>();
-		spec->program = impl->program;
+		spec->program = impl->program.Get();
 		spec->maxDispatches = ((std::max)(desc.Width, desc.Height) + kStripeLength - 1) / kStripeLength;
 		spec->latch = org::LatchBlock::Create("TerrainShadows::UpdateLatch", spec->maxDispatches * static_cast<std::uint32_t>(sizeof(Constants)));
 		// One entry per stripe.

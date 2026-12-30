@@ -2,14 +2,46 @@
 // volk must precede every Vulkan header in this translation unit.
 #	include <rhi_interop_vulkan.h>
 
+#	include "RenderGraph/Async/Lanes.h"
 #	include "RenderGraph/ProgramService.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
 
 #	include <ORGModuleServices/PipelineRegistry.h>
 #	include <ORGModuleServices/Programs/ProgramBuild.h>
+#	include <OpenRenderGraph/GraphHost.h>
+
+#	include <atomic>
 
 namespace RenderGraph::Programs
 {
+	namespace
+	{
+		std::atomic<org::services::ProgramService*> madeService{ nullptr };
+
+		bool Available()
+		{
+			auto& runtime = RenderGraphRuntime::Get();
+			return runtime.IsActive() && runtime.ShaderCompiler();
+		}
+
+		org::services::ProgramService& Service()
+		{
+			// Never destroyed: Stop stops it before the device goes.
+			static auto* service = [] {
+				auto* made = new org::services::ProgramService({
+					.scheduler = &Frame::SharedExecutor(),
+					.laneName = "CS programs",
+					.host = [] { return static_cast<const org::GraphHost*>(RenderGraphRuntime::Get().Host()); },
+					.available = [] { return Available(); },
+					.onError = [](std::string_view a_error) { logger::error("[ORG] Programs: {}", a_error); },
+				});
+				madeService.store(made, std::memory_order_release);
+				return made;
+			}();
+			return *service;
+		}
+	}
+
 	void InstallEnvironment()
 	{
 		org::services::ProgramEnvironment environment;
@@ -39,10 +71,27 @@ namespace RenderGraph::Programs
 		org::services::SetProgramEnvironment(std::move(environment));
 	}
 
-	std::shared_ptr<const ComputeProgram> Load(const ComputeProgram::Desc& a_desc)
+	Compute Queue(std::string_view a_owner, ComputeProgram::Desc a_desc)
 	{
-		auto& runtime = RenderGraphRuntime::Get();
-		return runtime.IsActive() && runtime.ShaderCompiler() ? ComputeProgram::Load(runtime.Device(), a_desc) : nullptr;
+		return Available() ? Service().Queue(a_owner, std::move(a_desc)) : Compute{};
+	}
+
+	void JoinSetup(std::string_view a_point)
+	{
+		if (auto* service = madeService.load(std::memory_order_acquire))
+			service->JoinSetup(a_point);
+	}
+
+	void Collect()
+	{
+		if (auto* service = madeService.load(std::memory_order_acquire))
+			(void)service->Collect();
+	}
+
+	void Stop()
+	{
+		if (auto* service = madeService.load(std::memory_order_acquire))
+			service->Stop(), (void)service->Collect();
 	}
 }
 #endif

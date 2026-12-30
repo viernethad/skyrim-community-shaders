@@ -2,11 +2,13 @@
 // volk must precede every Vulkan header in this translation unit.
 #	include <rhi_interop_vulkan.h>
 
+#	include "RenderGraph/DxgiFormats.h"
 #	include "RenderGraph/DxvkImageImport.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
 
 #	include <Resources/ExternalTextureResource.h>
 #	include <Resources/TextureDescription.h>
+#	include <rhi_helpers.h>
 
 namespace RenderGraph
 {
@@ -94,6 +96,29 @@ namespace RenderGraph
 		desc.hasSRV = true;
 		desc.hasUAV = a_unorderedAccess;
 		return ImportDxvkTexture(runtime.Device(), image, desc, a_name);
+	}
+
+	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Depth(ID3D11Texture2D* a_texture, const char* a_name)
+	{
+		auto& runtime = RenderGraphRuntime::Get();
+		DxvkOrgInteropResourceInfo info{};
+		if (!a_texture || !runtime.DescribeResource(a_texture, info))
+			return nullptr;
+		D3D11_TEXTURE2D_DESC textureDesc{};
+		a_texture->GetDesc(&textureDesc);
+		const auto formats = DxgiFormats::DepthFormatsOf(textureDesc.Format);
+		if (formats.dsv == DXGI_FORMAT_UNKNOWN || textureDesc.ArraySize != 1 || textureDesc.SampleDesc.Count != 1)
+			return nullptr;
+		org::TextureDescription desc{};
+		desc.imageDimensions.push_back({ textureDesc.Width, textureDesc.Height });
+		desc.channels = 1;
+		// CS's DescribeDepth: the image has the depth format, and its shader resource view the format that reads the depth.
+		desc.format = rhi::helpers::ToRHI(formats.dsv);
+		desc.hasDSV = true;
+		desc.dsvFormat = desc.format;
+		desc.hasSRV = true;
+		desc.srvFormat = rhi::helpers::ToRHI(formats.srv);
+		return ImportDxvkTexture(runtime.Device(), info.image, desc, a_name);
 	}
 }
 #endif

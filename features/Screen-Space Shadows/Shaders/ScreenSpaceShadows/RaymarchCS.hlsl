@@ -1,9 +1,85 @@
+#if defined(CS_ORG_BINDLESS)
+#	include "Common/OrgResources.hlsli"
+
+// One dispatch's values: ScreenSpaceShadows::RaymarchCB, then the camera values of SharedData. Must match RaymarchConstants in
+// ORGScreenSpaceShadows.cpp.
+struct RaymarchConstants
+{
+	float4 LightCoordinate;
+	int2 WaveOffset;
+	float FarDepthValue;
+	float NearDepthValue;
+	float2 InvDepthTextureSize;
+	float2 DynamicRes;
+	uint DynamicSampleCount;
+	uint DynamicReadCount;
+	float2 pad0;
+	float4 FoveatedData0;
+	float4 FoveatedCenterOffset;
+	float SurfaceThickness;
+	float BilinearThreshold;
+	float ShadowContrast;
+	uint Enable;
+	uint SampleCount;
+	float VRBaseSamplesAtReference;
+	float VRCullDistance;
+	uint EnableFoveated;
+	float4 CameraData;
+};
+
+// The depth and shadow textures' handles and the sampler's, then the latch region of this dispatch.
+#	if defined(TERRAIN_BLENDING)
+#		define RAYMARCH_DEPTH_TEXTURE Texture2D<float>
+#	else
+#		define RAYMARCH_DEPTH_TEXTURE Texture2D<SCENE_DEPTH_FORMAT>
+#	endif
+#	define RAYMARCH_RESOURCES(X)                          \
+		X(SRV, RAYMARCH_DEPTH_TEXTURE, DepthTexture, 0)    \
+		X(UAV, RWTexture2D<unorm float>, OutputTexture, 0) \
+		X(SAMPLER, SamplerState, PointBorderSampler, 0)    \
+		X(LATCH, RaymarchConstants, PerFrame, 1)
+ORG_PUSH_BLOCK(RAYMARCH_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/ReverseZ.hlsli"
 
-#include "Common/SharedData.hlsli"
+#if defined(CS_ORG_BINDLESS)
+RAYMARCH_RESOURCES(ORG_RESOURCE)
+
+static const float4 LightCoordinate = PerFrame.LightCoordinate;
+static const int2 WaveOffset = PerFrame.WaveOffset;
+static const float FarDepthValue = PerFrame.FarDepthValue;
+static const float NearDepthValue = PerFrame.NearDepthValue;
+static const float2 InvDepthTextureSize = PerFrame.InvDepthTextureSize;
+static const float2 DynamicRes = PerFrame.DynamicRes;
+static const uint DynamicSampleCount = PerFrame.DynamicSampleCount;
+static const uint DynamicReadCount = PerFrame.DynamicReadCount;
+static const float4 FoveatedData0 = PerFrame.FoveatedData0;
+static const float4 FoveatedCenterOffset = PerFrame.FoveatedCenterOffset;
+static const float SurfaceThickness = PerFrame.SurfaceThickness;
+static const float BilinearThreshold = PerFrame.BilinearThreshold;
+static const float ShadowContrast = PerFrame.ShadowContrast;
+static const float VRCullDistance = PerFrame.VRCullDistance;
+
+namespace SharedData
+{
+	/** @brief SharedData.hlsli's GetScreenDepth, whose constant buffer the graph does not bind. */
+	float GetScreenDepth(float depth)
+	{
+#	ifdef REVERSE_Z
+		return PerFrame.CameraData.w / (PerFrame.CameraData.y + depth * PerFrame.CameraData.z);
+#	else
+		return PerFrame.CameraData.w / (-depth * PerFrame.CameraData.z + PerFrame.CameraData.x);
+#	endif
+	}
+}
+#else
+#	include "Common/SharedData.hlsli"
+#endif
 
 #include "ScreenSpaceShadows/bend_sss_gpu.hlsli"
 
+#if !defined(CS_ORG_BINDLESS)
 // Match bend_sss_gpu.hlsli's struct field types for assignment compatibility.
 // TERRAIN_BLENDING ON  -> R32_FLOAT (no unorm). OFF -> R24_UNORM_X8_TYPELESS (unorm).
 #if defined(TERRAIN_BLENDING)
@@ -45,6 +121,7 @@ cbuffer PerFrame : register(b1)
 	float VRCullDistance;
 	uint EnableFoveated;
 };
+#endif
 
 [numthreads(WAVE_SIZE, 1, 1)] void main(
 	int3 groupID : SV_GroupID,

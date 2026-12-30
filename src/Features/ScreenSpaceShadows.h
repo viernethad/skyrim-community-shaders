@@ -82,6 +82,15 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(RaymarchCB);
 
+	/** @brief One eye's raymarch: Bend's dispatches, each with its constants. */
+	struct Dispatches
+	{
+		static constexpr uint32_t kMax = 8;
+		uint32_t count = 0;
+		std::array<RaymarchCB, kMax> constants{};
+		std::array<std::array<uint32_t, 3>, kMax> groups{};
+	};
+
 	bool enableStereoSync = false;
 	// Optional VR-only path: transfer Eye 0's shadow into Eye 1 and skip the Eye 1 march.
 	bool useStereoReproject = false;

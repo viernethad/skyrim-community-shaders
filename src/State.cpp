@@ -1082,6 +1082,7 @@ void State::Setup()
 		++loadedFeatureSetupCount;
 	});
 	globals::deferred->SetupResources();
+	RenderGraphRuntime::Get().FinishSetup();
 	CompleteRenderTargetResourcePublication(
 		publicationGeneration,
 		loadedFeatureSetupCount);
