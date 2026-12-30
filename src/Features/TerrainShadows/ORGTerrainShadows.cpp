@@ -8,6 +8,7 @@
 #	include "RenderGraph/DxvkImageImport.h"
 #	include "RenderGraph/ProgramService.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
+#	include "RenderGraph/PassRevision.h"
 #	include "RenderGraph/RunGate.h"
 #	include "RenderGraph/ShaderBindings.h"
 
@@ -73,6 +74,8 @@ namespace
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			return { a_builder.ShaderResource(spec->heightMap).View(), a_builder.UnorderedAccess(spec->shadowHeights).View() };
 		}
+
+		void Revision(std::vector<std::uint64_t>& a_out) const { RenderGraph::RevisionOf(a_out, spec.get()); }
 
 		UpdateFrame Prepare(const UpdateBindings&, const org::PassPrepareContext&) const { return { spec }; }
 

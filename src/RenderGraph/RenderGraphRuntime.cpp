@@ -298,6 +298,10 @@ bool RenderGraphRuntime::MakeGraphHost(Impl& a_state)
 		desc.framesInFlight = kGameFramesInFlight;
 		// DXVK's imported images go back to their home layouts after each epoch.
 		desc.externalHomeStates = true;
+		// A run submits its copy's kept recording again while every pass's Revision holds. CS_ORG_REUSE=0 records each run anew.
+		wchar_t reuse[2]{};
+		desc.reuseRecordings = !(::GetEnvironmentVariableW(L"CS_ORG_REUSE", reuse, 2) == 1 && reuse[0] == L'0');
+		logger::info("[ORG] Recordings are {}", desc.reuseRecordings ? "kept while nothing they depend on changes" : "made anew for each run");
 		for (std::uint32_t segment = 0; segment < static_cast<std::uint32_t>(Segment::Count); ++segment)
 			desc.epochOrder.push_back(segment);
 		a_state.host = std::make_unique<org::GraphHost>(std::move(desc));
@@ -443,6 +447,9 @@ void RenderGraphRuntime::Shutdown()
 		return;
 	}
 	try {
+		const auto runs = state->host->TakeAsyncStats();
+		logger::info("[ORG] Kept recordings: submitted again {} times, made {} times; {} recordings could not be kept, {} runs found no free copy",
+			runs.liveReused, runs.liveKept, runs.liveUnkeepable, runs.liveSpilled);
 		// Waits only for the graph's own timelines, then releases every graph object.
 		state->host.reset();
 		state->releases.clear();

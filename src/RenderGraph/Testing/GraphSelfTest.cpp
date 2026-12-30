@@ -4,6 +4,7 @@
 
 #	include "Globals.h"
 #	include "RenderGraph/DxvkImageImport.h"
+#	include "RenderGraph/PassRevision.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
 #	include "RenderGraph/Testing/GraphSelfTest.h"
 
@@ -36,6 +37,8 @@ namespace RenderGraph::Testing::GraphSelfTest
 				source(std::move(a_source)), destination(std::move(a_destination)) {}
 
 			CopyBindings Declare(org::PassBuilder& a_builder) { return { a_builder.CopySource(source), a_builder.CopyDestination(destination) }; }
+
+			void Revision(std::vector<std::uint64_t>& a_out) const { RenderGraph::RevisionOf(a_out, source.get(), destination.get()); }
 
 			static void Record(const CopyBindings& a_bindings, org::PassRecordContext& a_recording)
 			{

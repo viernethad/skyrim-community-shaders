@@ -10,6 +10,7 @@
 #	include "RenderGraph/DxvkImageImport.h"
 #	include "RenderGraph/ProgramService.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
+#	include "RenderGraph/PassRevision.h"
 #	include "RenderGraph/RunGate.h"
 #	include "RenderGraph/ShaderBindings.h"
 #	include "RenderGraph/SharedConstants.h"
@@ -114,6 +115,8 @@ namespace
 				bindings.volumes[i] = a_builder.UnorderedAccess(spec->volumes[i]).View();
 			return bindings;
 		}
+
+		void Revision(std::vector<std::uint64_t>& a_out) const { RenderGraph::RevisionOf(a_out, spec.get()); }
 
 		UpdateFrame Prepare(const UpdateBindings&, const org::PassPrepareContext&) const { return { spec }; }
 

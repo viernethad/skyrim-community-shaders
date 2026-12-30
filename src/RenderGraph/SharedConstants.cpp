@@ -2,6 +2,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #	include <rhi_interop_vulkan.h>
 
+#	include "RenderGraph/PassRevision.h"
 #	include "RenderGraph/RunGate.h"
 #	include "RenderGraph/SharedConstants.h"
 
@@ -91,6 +92,8 @@ namespace SharedConstants
 					bindings.targets[i] = a_builder.CopyDestination(frame.buffers->Of(frame.segment).blocks[i]);
 				return bindings;
 			}
+
+			void Revision(std::vector<std::uint64_t>& a_out) const { RenderGraph::RevisionOf(a_out, frame.buffers.get()); a_out.push_back(static_cast<std::uint64_t>(frame.segment)); }
 
 			UploadFrame Prepare(const UploadBindings&, const org::PassPrepareContext&) const { return frame; }
 

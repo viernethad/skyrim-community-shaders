@@ -10,6 +10,7 @@
 #	include "RenderGraph/DxvkImageImport.h"
 #	include "RenderGraph/ProgramService.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
+#	include "RenderGraph/PassRevision.h"
 #	include "RenderGraph/RunGate.h"
 #	include "RenderGraph/ShaderBindings.h"
 
@@ -113,6 +114,8 @@ namespace
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			return { a_builder.ShaderResource(spec->depth).View(), a_builder.UnorderedAccess(spec->output).View() };
 		}
+
+		void Revision(std::vector<std::uint64_t>& a_out) const { RenderGraph::RevisionOf(a_out, spec.get()); }
 
 		RaymarchFrame Prepare(const RaymarchBindings&, const org::PassPrepareContext&) const { return { spec }; }
 

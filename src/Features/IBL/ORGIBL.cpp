@@ -9,6 +9,7 @@
 #	include "RenderGraph/DxvkImageImport.h"
 #	include "RenderGraph/ProgramService.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
+#	include "RenderGraph/PassRevision.h"
 #	include "RenderGraph/RunGate.h"
 #	include "RenderGraph/ShaderBindings.h"
 
@@ -90,6 +91,8 @@ namespace
 			return { a_builder.ShaderResource(spec->images[entry].source, { .variant = static_cast<std::uint32_t>(org::SRVViewType::TextureCube) }).View(),
 				a_builder.UnorderedAccess(spec->images[entry].target).View() };
 		}
+
+		void Revision(std::vector<std::uint64_t>& a_out) const { RenderGraph::RevisionOf(a_out, spec.get()); a_out.push_back(entry); }
 
 		ProjectionFrame Prepare(const ProjectionBindings&, const org::PassPrepareContext&) const { return { spec, entry }; }
 

@@ -10,6 +10,7 @@
 #	include "RenderGraph/DxvkImageImport.h"
 #	include "RenderGraph/ProgramService.h"
 #	include "RenderGraph/RenderGraphRuntime.h"
+#	include "RenderGraph/PassRevision.h"
 #	include "RenderGraph/RunGate.h"
 #	include "RenderGraph/ShaderBindings.h"
 #	include "RenderGraph/SharedConstants.h"
@@ -268,6 +269,8 @@ namespace
 			return bindings;
 		}
 
+		void Revision(std::vector<std::uint64_t>& a_out) const { RenderGraph::RevisionOf(a_out, plan.get()); }
+
 		GatedFrame Prepare(const GatedBindings&, const org::PassPrepareContext&) const { return { plan }; }
 
 		static void Record(const GatedBindings& a_bindings, const GatedFrame& a_frame, org::PassRecordContext& a_recording)
@@ -357,6 +360,8 @@ namespace
 			bindings.target = a_builder.CopyDestination(plan->target);
 			return bindings;
 		}
+
+		void Revision(std::vector<std::uint64_t>& a_out) const { RenderGraph::RevisionOf(a_out, plan.get()); }
 
 		CopyFrame Prepare(const CopyBindings&, const org::PassPrepareContext&) const { return { plan }; }
 
