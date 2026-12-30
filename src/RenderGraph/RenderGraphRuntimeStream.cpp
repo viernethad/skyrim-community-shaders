@@ -70,8 +70,8 @@ void RenderGraphRuntime::Impl::RecordStreamSegment(void* a_user, VkCommandBuffer
 		return segment->impl->FailStream("DXVK's command buffer could not be adopted");
 	try {
 		segment->execution->Execute(segment->index, commands.Get());
-	} catch (const std::exception& e) {
-		segment->impl->FailStream(e.what());
+	} catch (const std::exception& error) {
+		segment->impl->FailStream(error.what());
 	}
 }
 

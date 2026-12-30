@@ -90,15 +90,15 @@ namespace
 			const org::RunRef run = a_recording.Run();
 			const std::uint32_t first = Refresh ? 1 : 0;
 			const std::uint32_t end = Refresh ? spec.maxDispatches : (std::min)(1u, spec.maxDispatches);
-			for (std::uint32_t i = first; i < end; ++i) {
+			for (std::uint32_t dispatch = first; dispatch < end; ++dispatch) {
 				// Each stripe reads the one before it.
-				if (i > first) {
+				if (dispatch > first) {
 					const rhi::GlobalBarrier global = rhi::FullMemoryBarrier();
 					a_recording.Commands().Barriers(rhi::BarrierBatch{ {}, {}, { &global, 1 } });
 				}
 				const ShadowUpdateBlock block{ a_recording.Index(a_bindings.heightMap), a_recording.Index(a_bindings.shadowHeights),
-					ShaderBindings::LatchOf(*spec.latch, run, i * static_cast<std::uint32_t>(sizeof(Constants))) };
-				spec.gate->Dispatch(a_recording, *spec.program, ShaderBindings::Data(block), i);
+					ShaderBindings::LatchOf(*spec.latch, run, dispatch * static_cast<std::uint32_t>(sizeof(Constants))) };
+				spec.gate->Dispatch(a_recording, *spec.program, ShaderBindings::Data(block), dispatch);
 			}
 		}
 
@@ -215,8 +215,8 @@ bool ORGTerrainShadows::SetHeightmap(ID3D11Texture2D* a_heightMap, ID3D11Texture
 		runtime.Host()->AddExtension(kClientId, [weak = std::weak_ptr<const UpdateSpec>(spec)] { return std::make_unique<Extension>(weak.lock()); },
 			{ static_cast<std::uint32_t>(RenderGraphRuntime::Segment::TerrainShadows) });
 		impl->current = std::move(spec);
-	} catch (const std::exception& e) {
-		logger::error("[ORG] Terrain Shadows: {}", e.what());
+	} catch (const std::exception& error) {
+		logger::error("[ORG] Terrain Shadows: {}", error.what());
 		return false;
 	}
 	logger::info("[ORG] Terrain Shadows: a {}x{} heightmap (format {}) is on the graph, up to {} stripes a refresh", desc.Width, desc.Height,
@@ -234,8 +234,8 @@ bool ORGTerrainShadows::Submit(std::span<const Constants> a_dispatches, std::uin
 		const auto run = RenderGraph::RunGate::Current();
 		spec.gate->Close(run);
 		spec.latch->Write(run, 0, std::as_bytes(dispatches));
-		for (std::uint32_t i = 0; i < dispatches.size(); ++i)
-			spec.gate->OpenDispatch(i, a_groups);
+		for (std::uint32_t dispatch = 0; dispatch < dispatches.size(); ++dispatch)
+			spec.gate->OpenDispatch(dispatch, a_groups);
 	});
 }
 #else

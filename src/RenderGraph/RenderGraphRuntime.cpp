@@ -318,8 +318,8 @@ bool RenderGraphRuntime::MakeGraphHost(Impl& a_state)
 				return Disable("BasicRHI could not create a timeline on DXVK's Vulkan device");
 			a_state.StartStream();
 		}
-	} catch (const std::exception& e) {
-		return Disable(fmt::format("graph host creation failed: {}", e.what()));
+	} catch (const std::exception& error) {
+		return Disable(fmt::format("graph host creation failed: {}", error.what()));
 	}
 	return true;
 }
@@ -370,8 +370,8 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 		} else {
 			impl->host->ExecuteFrame(nullptr, a_commit, static_cast<std::uint32_t>(a_segment));
 		}
-	} catch (const std::exception& e) {
-		logger::error("[ORG] Epoch {} failed: {}", static_cast<std::uint32_t>(a_segment), e.what());
+	} catch (const std::exception& error) {
+		logger::error("[ORG] Epoch {} failed: {}", static_cast<std::uint32_t>(a_segment), error.what());
 		Shutdown();
 		return false;
 	}
@@ -413,8 +413,8 @@ void RenderGraphRuntime::SealPresented()
 			impl->PaceFrame();
 		impl->host->SealSubmitted();
 		std::erase_if(impl->releases, [retired = impl->retiredSubmissions.load(std::memory_order_acquire)](const auto& a_release) { return a_release.first <= retired; });
-	} catch (const std::exception& e) {
-		logger::error("[ORG] The frame could not be closed: {}", e.what());
+	} catch (const std::exception& error) {
+		logger::error("[ORG] The frame could not be closed: {}", error.what());
 		Shutdown();
 	}
 }
@@ -462,8 +462,8 @@ void RenderGraphRuntime::Shutdown()
 		state->nativeTimelines.Reset();
 		if (state->streamPoint)
 			state->destroySemaphore(state->vkDevice, state->streamPoint, nullptr);
-	} catch (const std::exception& e) {
-		logger::error("[ORG] Render graph shutdown failed: {}", e.what());
+	} catch (const std::exception& error) {
+		logger::error("[ORG] Render graph shutdown failed: {}", error.what());
 	}
 	logger::info("[ORG] Render graph shut down");
 }

@@ -88,8 +88,8 @@ namespace SharedConstants
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
 				UploadBindings bindings{};
-				for (std::uint32_t i = 0; i < kBlocks; ++i)
-					bindings.targets[i] = a_builder.CopyDestination(frame.buffers->Of(frame.segment).blocks[i]);
+				for (std::uint32_t block = 0; block < kBlocks; ++block)
+					bindings.targets[block] = a_builder.CopyDestination(frame.buffers->Of(frame.segment).blocks[block]);
 				return bindings;
 			}
 
@@ -102,9 +102,9 @@ namespace SharedConstants
 				const auto& buffers = *a_frame.buffers;
 				const auto region = buffers.Of(a_frame.segment).latch->At(a_recording.Run());
 				const auto source = region.buffer->GetAPIResource().GetHandle();
-				for (std::uint32_t i = 0; i < kBlocks; ++i)
-					a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.targets[i]).GetHandle(), 0, source,
-						region.offset + buffers.offsets[i], buffers.bytes[i]);
+				for (std::uint32_t block = 0; block < kBlocks; ++block)
+					a_recording.Commands().CopyBufferRegion(a_recording.Resolve(a_bindings.targets[block]).GetHandle(), 0, source,
+						region.offset + buffers.offsets[block], buffers.bytes[block]);
 			}
 
 		private:
@@ -117,22 +117,22 @@ namespace SharedConstants
 			buffers->bytes = { static_cast<std::uint32_t>(sizeof(globals::game::frameBufferCached.vr)), static_cast<std::uint32_t>(sizeof(a_state.lastSharedData)),
 				a_state.featureDataBytes, static_cast<std::uint32_t>(sizeof(a_state.permutationData)) };
 			std::uint32_t regionBytes = 0;
-			for (std::uint32_t i = 0; i < kBlocks; ++i) {
-				buffers->offsets[i] = regionBytes;
-				regionBytes += Align256(buffers->bytes[i]);
+			for (std::uint32_t block = 0; block < kBlocks; ++block) {
+				buffers->offsets[block] = regionBytes;
+				regionBytes += Align256(buffers->bytes[block]);
 			}
 			for (std::size_t segment = 0; segment < buffers->segments.size(); ++segment) {
 				auto& set = buffers->segments[segment];
-				for (std::uint32_t i = 0; i < kBlocks; ++i) {
-					const std::uint32_t size = Align256(buffers->bytes[i]);
+				for (std::uint32_t block = 0; block < kBlocks; ++block) {
+					const std::uint32_t size = Align256(buffers->bytes[block]);
 					auto buffer = org::Buffer::CreateSharedUnmaterialized(rhi::ContentLifetime::Transient, rhi::HeapType::DeviceLocal, size);
 					org::BufferBase::DescriptorRequirements views{};
 					views.createCBV = true;
 					views.cbvDesc = { 0, size };
 					buffer->SetDescriptorRequirements(views);
-					buffer->SetName(fmt::format("{}.{}", kNames[i], segment));
+					buffer->SetName(fmt::format("{}.{}", kNames[block], segment));
 					buffer->Materialize();
-					set.blocks[i] = std::move(buffer);
+					set.blocks[block] = std::move(buffer);
 				}
 				// A run's region is made when a run asks for it, so a segment that uses none costs none.
 				set.latch = org::LatchBlock::Create(fmt::format("cs.shared.latch.{}", segment), regionBytes);
@@ -152,8 +152,8 @@ namespace SharedConstants
 		}
 		try {
 			Shared() = MakeBuffers(*globals::state);
-		} catch (const std::exception& e) {
-			logger::error("[ORG] No shared constants for graph passes: {}", e.what());
+		} catch (const std::exception& error) {
+			logger::error("[ORG] No shared constants for graph passes: {}", error.what());
 			return;
 		}
 		runtime.ReleaseAtShutdown([] { Shared().reset(); });
@@ -167,8 +167,8 @@ namespace SharedConstants
 	void Register(org::RenderGraph& a_graph, Segment a_segment)
 	{
 		const auto& blocks = Shared()->Of(a_segment).blocks;
-		for (std::uint32_t i = 0; i < kBlocks; ++i)
-			a_graph.RegisterResource(org::ResourceIdentifier(kNames[i]), blocks[i]);
+		for (std::uint32_t block = 0; block < kBlocks; ++block)
+			a_graph.RegisterResource(org::ResourceIdentifier(kNames[block]), blocks[block]);
 	}
 
 	std::shared_ptr<org::RenderPass> MakeUploadPass(Segment a_segment)
@@ -194,11 +194,11 @@ namespace SharedConstants
 		const auto& buffers = *Shared();
 		const auto run = RenderGraph::RunGate::Current();
 		const auto sources = Sources();
-		for (std::uint32_t i = 0; i < kBlocks; ++i) {
+		for (std::uint32_t block = 0; block < kBlocks; ++block) {
 			// An empty block reads zero: a run's region starts zeroed. One that grew is cut to the buffer.
-			const auto bytes = sources[i].first((std::min)(sources[i].size(), std::size_t{ buffers.bytes[i] }));
+			const auto bytes = sources[block].first((std::min)(sources[block].size(), std::size_t{ buffers.bytes[block] }));
 			if (!bytes.empty())
-				buffers.Of(a_segment).latch->Write(run, buffers.offsets[i], bytes);
+				buffers.Of(a_segment).latch->Write(run, buffers.offsets[block], bytes);
 		}
 	}
 }

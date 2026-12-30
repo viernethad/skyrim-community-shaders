@@ -259,8 +259,8 @@ bool ORGIBL::Project(const Projection* a_environment, const Projection& a_sky)
 			impl->wanted = std::move(wanted);
 			impl->Register();
 		}
-	} catch (const std::exception& e) {
-		logger::error("[ORG] IBL: {}", e.what());
+	} catch (const std::exception& error) {
+		logger::error("[ORG] IBL: {}", error.what());
 		return false;
 	}
 	if (!impl->current)

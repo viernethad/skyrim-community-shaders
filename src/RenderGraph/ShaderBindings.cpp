@@ -19,8 +19,8 @@ namespace ShaderBindings
 		try {
 			const auto service = org::host::GetRuntime(*runtime.Host()).Descriptors();
 			return service ? service->CreateOwnedSampler(runtime.DeviceOwner(), a_desc) : org::OwnedDescriptorBinding{};
-		} catch (const std::exception& e) {
-			logger::error("[ORG] A sampler could not be created: {}", e.what());
+		} catch (const std::exception& error) {
+			logger::error("[ORG] A sampler could not be created: {}", error.what());
 			return {};
 		}
 	}

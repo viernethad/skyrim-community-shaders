@@ -284,8 +284,8 @@ bool ORGScreenSpaceShadows::Raymarch(const Frame& a_frame)
 			impl->shape = std::move(shape);
 			impl->Register(programs);
 		}
-	} catch (const std::exception& e) {
-		logger::error("[ORG] Screen Space Shadows: {}", e.what());
+	} catch (const std::exception& error) {
+		logger::error("[ORG] Screen Space Shadows: {}", error.what());
 		return false;
 	}
 	if (!impl->current)
@@ -295,12 +295,12 @@ bool ORGScreenSpaceShadows::Raymarch(const Frame& a_frame)
 		const auto run = RenderGraph::RunGate::Current();
 		for (std::uint32_t eye = 0; eye < kEyes; ++eye) {
 			const auto& dispatches = a_frame.eyes[eye];
-			for (std::uint32_t i = 0; i < dispatches.count; ++i) {
-				const std::uint32_t entry = eye * kDispatchesPerEye + i;
-				const RaymarchConstants constants{ dispatches.constants[i],
+			for (std::uint32_t dispatch = 0; dispatch < dispatches.count; ++dispatch) {
+				const std::uint32_t entry = eye * kDispatchesPerEye + dispatch;
+				const RaymarchConstants constants{ dispatches.constants[dispatch],
 					{ a_frame.cameraData.x, a_frame.cameraData.y, a_frame.cameraData.z, a_frame.cameraData.w } };
 				spec.latch->Write(run, entry * static_cast<std::uint32_t>(sizeof(RaymarchConstants)), std::as_bytes(std::span(&constants, 1)));
-				spec.gate->OpenDispatch(entry, dispatches.groups[i][0], dispatches.groups[i][1], dispatches.groups[i][2]);
+				spec.gate->OpenDispatch(entry, dispatches.groups[dispatch][0], dispatches.groups[dispatch][1], dispatches.groups[dispatch][2]);
 			}
 		}
 	});

@@ -162,8 +162,8 @@ namespace RenderGraph::Testing::GraphSelfTest
 		std::call_once(once, [] {
 			try {
 				test.ready = Create(test, globals::d3d::device);
-			} catch (const std::exception& e) {
-				logger::error("[ORG] {}", e.what());
+			} catch (const std::exception& error) {
+				logger::error("[ORG] {}", error.what());
 			}
 			if (!test.ready)
 				logger::error("[ORG] The self-test could not create its textures.");

@@ -106,13 +106,13 @@ namespace
 		{
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			UpdateBindings bindings{ .shared = SharedConstants::Declare(a_builder, kSegment) };
-			for (std::uint32_t i = 0; i < kMaps; ++i) {
+			for (std::uint32_t map = 0; map < kMaps; ++map) {
 				// The shader reads the cascades as one array.
-				const org::SrvView view = i == kCascades ? org::SrvView{ .variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DArrayFull) } : org::SrvView{};
-				bindings.maps[i] = a_builder.ShaderResource(spec->maps[i], view).View();
+				const org::SrvView view = map == kCascades ? org::SrvView{ .variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DArrayFull) } : org::SrvView{};
+				bindings.maps[map] = a_builder.ShaderResource(spec->maps[map], view).View();
 			}
-			for (std::size_t i = 0; i < kVolumes.size(); ++i)
-				bindings.volumes[i] = a_builder.UnorderedAccess(spec->volumes[i]).View();
+			for (std::size_t volume = 0; volume < kVolumes.size(); ++volume)
+				bindings.volumes[volume] = a_builder.UnorderedAccess(spec->volumes[volume]).View();
 			return bindings;
 		}
 
@@ -124,10 +124,10 @@ namespace
 		{
 			const auto& spec = *a_frame.spec;
 			UpdateProbesBlock block{ .shared = SharedConstants::Index(a_recording, a_bindings.shared) };
-			for (std::uint32_t i = 0; i < kMaps; ++i)
-				block.maps[i] = a_recording.Index(a_bindings.maps[i]);
-			for (std::size_t i = 0; i < kVolumes.size(); ++i)
-				block.volumes[i] = a_recording.Index(a_bindings.volumes[i]);
+			for (std::uint32_t map = 0; map < kMaps; ++map)
+				block.maps[map] = a_recording.Index(a_bindings.maps[map]);
+			for (std::size_t volume = 0; volume < kVolumes.size(); ++volume)
+				block.volumes[volume] = a_recording.Index(a_bindings.volumes[volume]);
 			block.comparisonSampler = spec.sampler.Index();
 			block.shadows = ShaderBindings::LatchOf(*spec.latch, a_recording.Run(), 0);
 			spec.gate->Dispatch(a_recording, *spec.program, ShaderBindings::Data(block), 0);
@@ -146,10 +146,10 @@ namespace
 		void PrepareForBuild(org::RenderGraph& a_graph) override
 		{
 			SharedConstants::Register(a_graph, kSegment);
-			for (std::uint32_t i = 0; i < kMaps; ++i)
-				a_graph.RegisterResource(org::ResourceIdentifier(kMapNames[i]), spec->maps[i]);
-			for (std::size_t i = 0; i < kVolumes.size(); ++i)
-				a_graph.RegisterResource(org::ResourceIdentifier(kVolumes[i].name), spec->volumes[i]);
+			for (std::uint32_t map = 0; map < kMaps; ++map)
+				a_graph.RegisterResource(org::ResourceIdentifier(kMapNames[map]), spec->maps[map]);
+			for (std::size_t volume = 0; volume < kVolumes.size(); ++volume)
+				a_graph.RegisterResource(org::ResourceIdentifier(kVolumes[volume].name), spec->volumes[volume]);
 		}
 
 		void GatherStructuralPasses(org::RenderGraph&, std::vector<org::RenderGraph::ExternalPassDesc>& a_passes) override
@@ -200,17 +200,17 @@ struct ORGSkylighting::Impl
 		spec->gate = RenderGraph::RunGate::Create("Skylighting::UpdateGate");
 		if (!spec->gate)
 			return;
-		for (std::uint32_t i = 0; i < kMaps; ++i) {
-			spec->maps[i] = RenderGraph::ImportD3D11Depth(textures.maps[i].get(), kMapNames[i]);
-			if (!spec->maps[i]) {
-				logger::warn("[ORG] Skylighting: {} could not be put on the graph; the probe update stays on D3D11", kMapNames[i]);
+		for (std::uint32_t map = 0; map < kMaps; ++map) {
+			spec->maps[map] = RenderGraph::ImportD3D11Depth(textures.maps[map].get(), kMapNames[map]);
+			if (!spec->maps[map]) {
+				logger::warn("[ORG] Skylighting: {} could not be put on the graph; the probe update stays on D3D11", kMapNames[map]);
 				return;
 			}
 		}
-		for (std::size_t i = 0; i < kVolumes.size(); ++i) {
-			const auto& [name, format, channels] = kVolumes[i];
-			spec->volumes[i] = RenderGraph::ImportD3D11Volume(textures.volumes[i].get(), format, channels, true, name);
-			if (!spec->volumes[i]) {
+		for (std::size_t volume = 0; volume < kVolumes.size(); ++volume) {
+			const auto& [name, format, channels] = kVolumes[volume];
+			spec->volumes[volume] = RenderGraph::ImportD3D11Volume(textures.volumes[volume].get(), format, channels, true, name);
+			if (!spec->volumes[volume]) {
 				logger::warn("[ORG] Skylighting: {} could not be put on the graph; the probe update stays on D3D11", name);
 				return;
 			}
@@ -269,8 +269,8 @@ bool ORGSkylighting::Update(const Frame& a_frame)
 	textures.maps[kZenith] = TextureOf<ID3D11Texture2D>(a_frame.zenith);
 	// Frames without cascades keep the last ones bound, unread.
 	textures.maps[kCascades] = a_frame.cascades ? TextureOf<ID3D11Texture2D>(a_frame.cascades) : impl->textures.maps[kCascades];
-	for (std::size_t i = 0; i < kVolumes.size(); ++i)
-		textures.volumes[i] = TextureOf<ID3D11Texture3D>(a_frame.volumes[i]);
+	for (std::size_t volume = 0; volume < kVolumes.size(); ++volume)
+		textures.volumes[volume] = TextureOf<ID3D11Texture3D>(a_frame.volumes[volume]);
 	if (!std::ranges::all_of(textures.maps, [](const auto& a_map) { return static_cast<bool>(a_map); }) ||
 		!std::ranges::all_of(textures.volumes, [](const auto& a_volume) { return static_cast<bool>(a_volume); }))
 		return false;
@@ -279,8 +279,8 @@ bool ORGSkylighting::Update(const Frame& a_frame)
 			impl->textures = std::move(textures);
 			impl->Register();
 		}
-	} catch (const std::exception& e) {
-		logger::error("[ORG] Skylighting: {}", e.what());
+	} catch (const std::exception& error) {
+		logger::error("[ORG] Skylighting: {}", error.what());
 		return false;
 	}
 	if (!impl->current)
