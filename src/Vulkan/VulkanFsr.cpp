@@ -40,6 +40,55 @@ namespace
 		}
 	};
 
+	/** The textures of one submission, each once, although both eyes may use the same one. */
+	class ImageList
+	{
+	public:
+		FfxApiResource Use(ID3D11Resource* a_resource, bool a_written)
+		{
+			auto known = std::ranges::find(images, a_resource, &UsedImage::resource);
+			if (known == images.end()) {
+				const auto image = DxvkInterop::Get().GetImage(a_resource);
+				const VkImageUsageFlags needed = a_written ? VK_IMAGE_USAGE_STORAGE_BIT : VK_IMAGE_USAGE_SAMPLED_BIT;
+				if (!image || !(image->info.usage & needed)) {
+					isComplete = false;
+					return {};
+				}
+				images.push_back({ a_resource, *image, a_written });
+				known = std::prev(images.end());
+			}
+			isComplete &= known->written == a_written;
+			return known->Describe();
+		}
+
+		/** False once a texture had no usable Vulkan image, or was asked for both reading and writing. */
+		bool IsComplete() const { return isComplete; }
+		std::span<const UsedImage> All() const { return images; }
+
+		std::vector<ID3D11Resource*> Resources() const
+		{
+			std::vector<ID3D11Resource*> resources;
+			for (const auto& used : images)
+				resources.push_back(used.resource);
+			return resources;
+		}
+
+	private:
+		std::vector<UsedImage> images;
+		bool isComplete = true;
+	};
+
+	/** For outputs that Vulkan cannot write: brings our own texture's contents to the caller's. */
+	void CopyToCallers(std::span<const VulkanFsr::Eye> a_eyes, std::span<ID3D11Resource* const> a_outputs, ID3D11DeviceContext* a_context)
+	{
+		for (const auto& eye : a_eyes) {
+			if (a_outputs[eye.index] == eye.output)
+				continue;
+			const D3D11_BOX area{ 0, 0, 0, eye.parameters.upscaleSize.width, eye.parameters.upscaleSize.height, 1 };
+			a_context->CopySubresourceRegion(eye.output, 0, 0, 0, 0, a_outputs[eye.index], 0, &area);
+		}
+	}
+
 	void ChangeLayouts(VkCommandBuffer a_commands, const VulkanDeviceFunctions& a_vk, std::span<const UsedImage> a_images, bool a_toWorkingLayout)
 	{
 		std::vector<VkImageMemoryBarrier> barriers;
@@ -118,9 +167,9 @@ std::uint64_t VulkanFsr::FindNewestFsr3()
 	if (amd.Query(nullptr, &query.header) != FFX_API_RETURN_OK)
 		return 0;
 	std::size_t newest = count;
-	for (std::size_t i = 0; i < count; ++i)
-		if (names[i] && names[i][0] == '3' && (newest == count || std::strcmp(names[i], names[newest]) > 0))
-			newest = i;
+	for (std::size_t version = 0; version < count; ++version)
+		if (names[version] && names[version][0] == '3' && (newest == count || std::strcmp(names[version], names[newest]) > 0))
+			newest = version;
 	return newest == count ? 0 : ids[newest];
 }
 
@@ -225,70 +274,43 @@ bool VulkanFsr::Upscale(const Setup& a_setup, std::span<const Eye> a_eyes, bool 
 	++frame;
 	DestroyRetired();
 
-	std::vector<UsedImage> images;
-	bool allImages = true;
-	const auto use = [&](ID3D11Resource* a_resource, bool a_written) -> FfxApiResource {
-		auto known = std::ranges::find(images, a_resource, &UsedImage::resource);
-		if (known == images.end()) {
-			const auto image = interop.GetImage(a_resource);
-			const VkImageUsageFlags needed = a_written ? VK_IMAGE_USAGE_STORAGE_BIT : VK_IMAGE_USAGE_SAMPLED_BIT;
-			if (!image || !(image->info.usage & needed)) {
-				allImages = false;
-				return {};
-			}
-			images.push_back({ a_resource, *image, a_written });
-			known = std::prev(images.end());
-		}
-		allImages &= known->written == a_written;
-		return known->Describe();
-	};
-
+	ImageList images;
 	std::vector<std::pair<std::uint32_t, ffxDispatchDescUpscale>> dispatches;
 	std::array<ID3D11Resource*, kEyes> outputs{};
 	for (const auto& eye : a_eyes) {
 		outputs[eye.index] = GetWritableOutput(eye, a_device);
 		auto& [index, dispatch] = dispatches.emplace_back(eye.index, eye.parameters);
 		dispatch.header = { FFX_API_DISPATCH_DESC_TYPE_UPSCALE, nullptr };
-		dispatch.color = use(eye.color, false);
-		dispatch.depth = use(eye.depth, false);
-		dispatch.motionVectors = use(eye.motionVectors, false);
+		dispatch.color = images.Use(eye.color, false);
+		dispatch.depth = images.Use(eye.depth, false);
+		dispatch.motionVectors = images.Use(eye.motionVectors, false);
 		dispatch.exposure = {};
-		dispatch.reactive = use(eye.reactiveMask, false);
-		dispatch.transparencyAndComposition = use(eye.transparencyMask, false);
-		dispatch.output = use(outputs[eye.index], true);
+		dispatch.reactive = images.Use(eye.reactiveMask, false);
+		dispatch.transparencyAndComposition = images.Use(eye.transparencyMask, false);
+		dispatch.output = images.Use(outputs[eye.index], true);
 	}
-	if (!allImages)
+	if (!images.IsComplete())
 		return Fail("a texture cannot be used from Vulkan");
-
-	std::vector<ID3D11Resource*> resources;
-	for (const auto& used : images)
-		resources.push_back(used.resource);
 
 	ffxReturnCode_t result = FFX_API_RETURN_OK;
 	const bool submitted = interop.Submit([&](VkCommandBuffer a_commands, const VulkanDeviceFunctions& a_vk) {
-		ChangeLayouts(a_commands, a_vk, images, true);
+		ChangeLayouts(a_commands, a_vk, images.All(), true);
 		for (auto& [index, dispatch] : dispatches) {
 			dispatch.commandList = a_commands;
 			if (result == FFX_API_RETURN_OK)
 				result = amd.Dispatch(&contexts[index], &dispatch.header);
 		}
-		ChangeLayouts(a_commands, a_vk, images, false);
+		ChangeLayouts(a_commands, a_vk, images.All(), false);
 	},
-		resources);
+		images.Resources());
 	if (result != FFX_API_RETURN_OK)
 		return Fail("upscaling failed", result);
-	if (!submitted)
-	{
+	if (!submitted) {
 		++notServed;
 		return interop.IsAvailable() ? false : Fail("the submission failed");
 	}
 
-	for (const auto& eye : a_eyes) {
-		if (outputs[eye.index] == eye.output)
-			continue;
-		const D3D11_BOX area{ 0, 0, 0, eye.parameters.upscaleSize.width, eye.parameters.upscaleSize.height, 1 };
-		a_context->CopySubresourceRegion(eye.output, 0, 0, 0, 0, outputs[eye.index], 0, &area);
-	}
+	CopyToCallers(a_eyes, outputs, a_context);
 	// Proves in the log that this path does the work, and not only started.
 	if (++upscaled % 2000 == 0)
 		logger::info("[Vulkan FSR] {} upscales done, {} calls not served.", upscaled, notServed);
