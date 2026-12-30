@@ -595,11 +595,11 @@ struct ORGScreenSpaceGI::Impl
 		auto& texture = thirdTextures[a_pair];
 		if (!a_like)
 			return nullptr;
-		D3D11_TEXTURE2D_DESC wanted{}, current{};
+		D3D11_TEXTURE2D_DESC wanted{}, present{};
 		a_like->GetDesc(&wanted);
 		if (texture)
-			texture->GetDesc(&current);
-		if (!texture || current.Width != wanted.Width || current.Height != wanted.Height || current.Format != wanted.Format) {
+			texture->GetDesc(&present);
+		if (!texture || present.Width != wanted.Width || present.Height != wanted.Height || present.Format != wanted.Format) {
 			texture = nullptr;
 			if (FAILED(globals::d3d::device->CreateTexture2D(&wanted, nullptr, texture.put())))
 				return nullptr;
