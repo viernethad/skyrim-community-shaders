@@ -474,6 +474,9 @@ private:
 	bool TryGetCurrentAdapterDesc(DXGI_ADAPTER_DESC& a_outDesc) const;
 	bool CanUseRuntimeUpscalerPath();
 	RuntimeDispatchPlan ResolveRuntimeDispatchPlan();
+#ifdef CSX_VULKAN_ENABLED
+	bool UpscaleStereoRegionsWithVulkan(const RuntimeDispatchPlan& a_plan, const std::array<UpscaleRegionParameters, 2>& a_regions);
+#endif
 	void ArmRuntimeHostFallback(uint32_t a_contextCount);
 	uint32_t GetPreferredRuntimeUpscalerVersion() const;
 	void ResetRuntimeUpscalerTracking(bool a_invalidateProviderCache);

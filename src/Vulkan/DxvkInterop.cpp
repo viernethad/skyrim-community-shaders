@@ -78,6 +78,7 @@ bool DxvkInterop::ResolveFunctions()
 		logger::error("[Vulkan] The Vulkan loader is missing.");
 		return false;
 	}
+	deviceProcAddr = getDeviceProcAddr;
 
 	bool complete = true;
 	const auto resolve = [&]<class Function>(Function& a_function, const char* a_name) {

@@ -66,6 +66,11 @@ public:
 
 	bool IsAvailable() const noexcept { return available; }
 
+	/** For libraries that create their own Vulkan objects. Valid once IsAvailable() is true. */
+	VkDevice GetDevice() const noexcept { return device; }
+	VkPhysicalDevice GetPhysicalDevice() const noexcept { return physicalDevice; }
+	PFN_vkGetDeviceProcAddr GetDeviceProcAddr() const noexcept { return deviceProcAddr; }
+
 	std::optional<Image> GetImage(ID3D11Resource* a_resource) const;
 
 	/**
@@ -99,6 +104,7 @@ private:
 	VkInstance instance = VK_NULL_HANDLE;
 	VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
 	VkDevice device = VK_NULL_HANDLE;
+	PFN_vkGetDeviceProcAddr deviceProcAddr = nullptr;
 	VkQueue queue = VK_NULL_HANDLE;
 	std::uint32_t queueFamily = 0;
 	VkCommandPool commandPool = VK_NULL_HANDLE;

@@ -28,6 +28,7 @@
 #include "../../State.h"
 #include "../../Utils/FileSystem.h"
 #include "../../Utils/ResourceName.h"
+#include "../../Vulkan/VulkanFsr.h"
 #include "../Upscaling.h"
 #include "DX12SwapChain.h"
 #include "NvidiaComIdentity.h"
@@ -146,6 +147,28 @@ namespace
 			path,
 			a_settings.enabled ? "yes" : "no",
 			a_settings.sharpness);
+	}
+
+	/** Everything about one eye's upscaling but the textures and the command list. */
+	void FillRuntimeDispatchParameters(ffxDispatchDescUpscale& a_parameters, const FidelityFX::UpscaleRegionParameters& a_region,
+		const VRSubmitTemporalSnapshot::Scalars& a_temporal, bool a_resetHistory)
+	{
+		const auto sharpening = ResolveFSRSharpeningSettings(a_region.sharpness);
+		LogFSRSharpeningDispatch(sharpening, "runtime");
+		a_parameters.jitterOffset = { -a_temporal.jitterX, -a_temporal.jitterY };
+		a_parameters.motionVectorScale = { a_region.motionVectorScaleX, a_region.motionVectorScaleY };
+		a_parameters.renderSize = { a_region.renderWidth, a_region.renderHeight };
+		a_parameters.upscaleSize = { a_region.displayWidth, a_region.displayHeight };
+		a_parameters.enableSharpening = sharpening.enabled;
+		a_parameters.sharpness = sharpening.sharpness;
+		a_parameters.frameTimeDelta = a_temporal.frameTimeMilliseconds;
+		a_parameters.preExposure = 1.0f;
+		a_parameters.reset = a_resetHistory;
+		a_parameters.cameraNear = a_temporal.cameraNear;
+		a_parameters.cameraFar = a_temporal.cameraFar;
+		a_parameters.cameraFovAngleVertical = a_temporal.verticalFov;
+		a_parameters.viewSpaceToMetersFactor = 0.01428222656f;
+		a_parameters.flags = 0;
 	}
 
 	FidelityFX::LifecycleResult BeginOrPollD3D11IdleFence(ID3D11DeviceContext* a_context, ID3D11Query*& a_query, const char* a_reason)
@@ -4095,22 +4118,8 @@ FidelityFX::LifecycleResult FidelityFX::DispatchRuntimeUpscalerBatch(
 			dispatchParameters.reactive = guideResource(FSRSharedGuidePolicy::Guide::Reactive);
 			dispatchParameters.transparencyAndComposition = guideResource(FSRSharedGuidePolicy::Guide::Transparency);
 			dispatchParameters.output = ffxApiGetResourceDX12(runtimeOutputShared[contextIndex]->resource.get(), FFX_API_RESOURCE_STATE_UNORDERED_ACCESS, FFX_API_RESOURCE_USAGE_UAV);
-			dispatchParameters.jitterOffset = { -temporal.jitterX, -temporal.jitterY };
-			dispatchParameters.motionVectorScale = { region.motionVectorScaleX, region.motionVectorScaleY };
-			dispatchParameters.renderSize = { region.renderWidth, region.renderHeight };
-			dispatchParameters.upscaleSize = { region.displayWidth, region.displayHeight };
-			const auto sharpening = ResolveFSRSharpeningSettings(region.sharpness);
-			dispatchParameters.enableSharpening = sharpening.enabled;
-			dispatchParameters.sharpness = sharpening.sharpness;
-			LogFSRSharpeningDispatch(sharpening, "runtime");
-			dispatchParameters.frameTimeDelta = temporal.frameTimeMilliseconds;
-			dispatchParameters.preExposure = 1.0f;
-			dispatchParameters.reset = upscaling.ShouldResetHistoryThisFrame() || regionIndex < resumeResetCount;
-			dispatchParameters.cameraNear = temporal.cameraNear;
-			dispatchParameters.cameraFar = temporal.cameraFar;
-			dispatchParameters.cameraFovAngleVertical = temporal.verticalFov;
-			dispatchParameters.viewSpaceToMetersFactor = 0.01428222656f;
-			dispatchParameters.flags = 0;
+			FillRuntimeDispatchParameters(dispatchParameters, region, temporal,
+				upscaling.ShouldResetHistoryThisFrame() || regionIndex < resumeResetCount);
 
 #ifdef DEVBENCH_BRIDGE_ENABLED
 			observedDispatches[contextIndex].configuredSharpness = region.sharpness;
@@ -4425,6 +4434,60 @@ FidelityFX::UpscaleResult FidelityFX::UpscaleRegion(uint32_t a_contextIndex, ID3
 	return dispatchOK ? UpscaleResult::Ready : UpscaleResult::Failed;
 }
 
+#ifdef CSX_VULKAN_ENABLED
+/** Without the detour over Direct3D 12. Temporal tuning is not carried over yet. */
+bool FidelityFX::UpscaleStereoRegionsWithVulkan(const RuntimeDispatchPlan& a_plan, const std::array<UpscaleRegionParameters, 2>& a_regions)
+{
+	if (!a_plan.runtimeRequested || !a_plan.fullDisplayWidth || !a_plan.fullDisplayHeight)
+		return false;
+	uint64_t colorContractFlags = FSRColorContractPolicy::kDefaultFlags;
+#	ifdef DEVBENCH_BRIDGE_ENABLED
+	colorContractFlags = GetDevBenchFsrColorContractFlags();
+#	endif
+	const auto temporal = GetDispatchTemporalParameters();
+	VulkanFsr::Setup setup{
+		.render = { a_plan.fullRenderWidth, a_plan.fullRenderHeight },
+		.display = { a_plan.fullDisplayWidth, a_plan.fullDisplayHeight },
+		.newestVersion = a_plan.runtimeFsr4Requested
+	};
+	if (globals::features::reverseZ.IsActive())
+		setup.flags |= FFX_UPSCALE_ENABLE_DEPTH_INVERTED;
+	if ((colorContractFlags & FSRColorContractPolicy::kHighDynamicRangeInputBit) != 0)
+		setup.flags |= FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE;
+	if ((colorContractFlags & FSRColorContractPolicy::kAutoExposureBit) != 0)
+		setup.flags |= FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
+
+	std::array<VulkanFsr::Eye, 2> eyes{};
+	for (size_t i = 0; i < a_regions.size(); ++i) {
+		const auto& region = a_regions[i];
+		if (region.renderWidth > setup.render.width || region.renderHeight > setup.render.height ||
+			region.displayWidth > setup.display.width || region.displayHeight > setup.display.height)
+			return false;
+		eyes[i] = { region.contextIndex, region.color, region.depth, region.motionVectors,
+			region.reactiveMask, region.transparencyCompositionMask, region.output };
+		FillRuntimeDispatchParameters(eyes[i].parameters, region, temporal, globals::features::upscaling.ShouldResetHistoryThisFrame());
+	}
+
+	CS_GPU_PASS("Upscaling::VulkanFsr");
+	if (!VulkanFsr::Get().Upscale(setup, eyes, a_plan.selected, globals::d3d::device, globals::d3d::context))
+		return false;
+
+	const auto path = GetRuntimeUpscalerProviderFramePath(a_plan.requestedVersion);
+	RecordRuntimeUpscalerFramePath(path);
+#	ifdef DEVBENCH_BRIDGE_ENABLED
+	for (size_t i = 0; i < a_regions.size(); ++i) {
+		const auto& region = a_regions[i];
+		const auto& parameters = eyes[i].parameters;
+		RecordDevBenchSuccessfulDispatch(path, region.contextIndex,
+			region.renderWidth, region.renderHeight, region.displayWidth, region.displayHeight,
+			region.sharpness, parameters.sharpness, parameters.enableSharpening, DispatchQpc(),
+			FSRDispatchInputTelemetry::Capture(parameters.reset, parameters.jitterOffset.x, parameters.jitterOffset.y, parameters.frameTimeDelta));
+	}
+#	endif
+	return true;
+}
+#endif
+
 FidelityFX::StereoUpscaleResult FidelityFX::UpscaleStereoRegions(
 	const std::array<UpscaleRegionParameters, 2>& a_regions, bool a_compositorSubmit)
 {
@@ -4454,6 +4517,12 @@ FidelityFX::StereoUpscaleResult FidelityFX::UpscaleStereoRegions(
 		CanDispatchHostFallbackForRegions(a_regions, runtimePlan);
 	if (runtimePlan.contextCount != a_regions.size())
 		return StereoUpscaleResult::Failed;
+#ifdef CSX_VULKAN_ENABLED
+	if (VulkanFsr::IsRequested() && UpscaleStereoRegionsWithVulkan(runtimePlan, a_regions)) {
+		runtimeUpscalerUsedForFrame = true;
+		return StereoUpscaleResult::Ready;
+	}
+#endif
 	if (!runtimePlan.selected) {
 		if (runtimePlan.providerSetupDeferred &&
 			FSRRuntimeLifecyclePolicy::ResolvePendingDispatch(
