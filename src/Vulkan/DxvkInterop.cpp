@@ -137,6 +137,21 @@ std::optional<DxvkInterop::Image> DxvkInterop::GetImage(ID3D11Resource* a_resour
 	return image;
 }
 
+/**
+ * DXVK holds back D3D11 clears until D3D11 itself uses the texture, even across
+ * FlushRenderingCommands. Vulkan would read the old content, and the clear would wipe its result.
+ * Asking for a transition ends DXVK's pass and executes them; with equal layouts it does nothing else.
+ */
+void DxvkInterop::ExecuteHeldBackClears(ID3D11Resource* a_resource)
+{
+	winrt::com_ptr<IDXGIVkInteropSurface> surface;
+	const auto image = GetImage(a_resource);
+	if (!image || FAILED(a_resource->QueryInterface(__uuidof(IDXGIVkInteropSurface), surface.put_void())))
+		return;
+	const VkImageSubresourceRange everything{ VK_IMAGE_ASPECT_COLOR_BIT, 0, image->info.mipLevels, 0, image->info.arrayLayers };
+	interop->TransitionSurfaceLayout(surface.get(), &everything, image->layout, image->layout);
+}
+
 DxvkInterop::Slot* DxvkInterop::FindFreeSlot()
 {
 	for (auto& slot : slots) {
@@ -174,6 +189,8 @@ bool DxvkInterop::Submit(const RecordCommands& a_record, std::span<ID3D11Resourc
 	VkSubmitInfo submitInfo{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
 	submitInfo.commandBufferCount = 1;
 	submitInfo.pCommandBuffers = &slot->commands;
+	for (auto* resource : a_usedResources)
+		ExecuteHeldBackClears(resource);
 	interop->FlushRenderingCommands();
 	interop->LockSubmissionQueue();
 	const VkResult result = vk.vkQueueSubmit(queue, 1, &submitInfo, slot->finished);

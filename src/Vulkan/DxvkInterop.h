@@ -70,8 +70,9 @@ public:
 
 	/**
 	 * Submits the commands behind all D3D11 work issued so far and before anything issued later.
+	 * a_usedResources must name every D3D11 texture the commands touch.
 	 *
-	 * Call it on the render thread. a_usedResources stay referenced until the card is done. Returns
+	 * Call it on the render thread. They stay referenced until the card is done. Returns
 	 * false without blocking if every command buffer is still busy, or after a Vulkan error, which
 	 * ends the interop for this session.
 	 */
@@ -87,6 +88,7 @@ private:
 
 	bool ResolveFunctions();
 	bool CreateSlots();
+	void ExecuteHeldBackClears(ID3D11Resource* a_resource);
 	Slot* FindFreeSlot();
 	bool Check(VkResult a_result, const char* a_operation);
 
