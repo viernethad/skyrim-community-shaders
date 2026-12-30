@@ -1,4 +1,5 @@
 #include "IBL.h"
+#include "IBL/ORGIBL.h"
 #include "Menu/SettingsPage.h"
 #include "Utils/UI.h"
 
@@ -363,6 +364,36 @@ void IBL::ReflectionsPrepass()
 	SetIblPsSrvs(context, envSrv, skySrv, staticDiffuseSrv, staticSpecularSrv);
 }
 
+/** Projects the cubemaps into their SH textures on D3D11. */
+static void DispatchProjections(ID3D11ComputeShader* a_shader, const ORGIBL::Projection* a_environment, const ORGIBL::Projection& a_sky)
+{
+	auto* context = globals::d3d::context;
+	const auto dispatch = [&](const ORGIBL::Projection& a_projection) {
+		context->CSSetShaderResources(0, 1, &a_projection.source);
+		context->CSSetUnorderedAccessViews(0, 1, &a_projection.target, nullptr);
+		context->Dispatch(1, 1, 1);
+	};
+
+	context->CSSetSamplers(0, 1, &Deferred::GetSingleton()->linearSampler);
+	context->CSSetShader(a_shader, nullptr, 0);
+	if (a_environment) {
+		CS_GPU_PASS("IBL::EnvDiffuseIBL");
+		dispatch(*a_environment);
+	}
+	{
+		CS_GPU_PASS("IBL::SkyDiffuseIBL");
+		dispatch(a_sky);
+	}
+
+	ID3D11SamplerState* noSampler = nullptr;
+	ID3D11ShaderResourceView* noView = nullptr;
+	ID3D11UnorderedAccessView* noTarget = nullptr;
+	context->CSSetSamplers(0, 1, &noSampler);
+	context->CSSetShaderResources(0, 1, &noView);
+	context->CSSetUnorderedAccessViews(0, 1, &noTarget, nullptr);
+	context->CSSetShader(nullptr, nullptr, 0);
+}
+
 void IBL::Prepass()
 {
 	auto context = globals::d3d::context;
@@ -387,60 +418,20 @@ void IBL::Prepass()
 	if (!diffuseIBLShader)
 		return;
 
-	std::array<ID3D11ShaderResourceView*, 1> srvs = { dynamicCubemaps.loaded ? dynamicCubemaps.GetPublishedCubemap() : nullptr };
-	std::array<ID3D11UnorderedAccessView*, 1> uavs = { envIBLTexture->uav.get() };
-	std::array<ID3D11SamplerState*, 1> samplers = { Deferred::GetSingleton()->linearSampler };
-
-	// IBL - Environment cubemap SH projection (skip for DALC-based modes that don't use EnvIBL)
-	if (GetEffectiveDALCMode(settings) < kDALCPlusSkyMode) {
-		samplers[0] = Deferred::GetSingleton()->linearSampler;
-
-		context->CSSetSamplers(0, (uint)samplers.size(), samplers.data());
-		context->CSSetShaderResources(0, (uint)srvs.size(), srvs.data());
-		context->CSSetUnorderedAccessViews(0, (uint)uavs.size(), uavs.data(), nullptr);
-		context->CSSetShader(diffuseIBLShader, nullptr, 0);
-		{
-			CS_GPU_PASS("IBL::EnvDiffuseIBL");
-			context->Dispatch(1, 1, 1);
-		}
-		envIBLWritten = true;
-	} else {
-		if (envIBLWritten) {
-			const float zero[4] = {};
-			context->ClearUnorderedAccessViewFloat(envIBLTexture->uav.get(), zero);
-			envIBLWritten = false;
-		}
-		// Still need to set sampler and shader for sky IBL dispatch below
-		context->CSSetSamplers(0, (uint)samplers.size(), samplers.data());
-		context->CSSetShader(diffuseIBLShader, nullptr, 0);
+	// The DALC-based modes don't use EnvIBL.
+	const bool usesEnvironment = GetEffectiveDALCMode(settings) < kDALCPlusSkyMode;
+	if (!usesEnvironment && envIBLWritten) {
+		const float zero[4] = {};
+		context->ClearUnorderedAccessViewFloat(envIBLTexture->uav.get(), zero);
 	}
+	envIBLWritten = usesEnvironment;
 
-	// IBL with sky (use game's native reflections cubemap directly)
-	{
-		auto renderer = globals::game::renderer;
-		auto& reflections = renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
-		srvs.at(0) = REX::W32::AsReal(reflections.SRV);
-		uavs.at(0) = skyIBLTexture->uav.get();
-
-		context->CSSetShaderResources(0, (uint)srvs.size(), srvs.data());
-		context->CSSetUnorderedAccessViews(0, (uint)uavs.size(), uavs.data(), nullptr);
-		{
-			CS_GPU_PASS("IBL::SkyDiffuseIBL");
-			context->Dispatch(1, 1, 1);
-		}
-	}
-
-	// Reset
-	{
-		srvs.fill(nullptr);
-		uavs.fill(nullptr);
-		samplers.fill(nullptr);
-
-		context->CSSetSamplers(0, (uint)samplers.size(), samplers.data());
-		context->CSSetShaderResources(0, (uint)srvs.size(), srvs.data());
-		context->CSSetUnorderedAccessViews(0, (uint)uavs.size(), uavs.data(), nullptr);
-		context->CSSetShader(nullptr, nullptr, 0);
-	}
+	// The sky comes from the game's native reflections cubemap directly.
+	auto& reflections = globals::game::renderer->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
+	const ORGIBL::Projection environment{ dynamicCubemaps.loaded ? dynamicCubemaps.GetPublishedCubemap() : nullptr, envIBLTexture->uav.get() };
+	const ORGIBL::Projection sky{ REX::W32::AsReal(reflections.SRV), skyIBLTexture->uav.get() };
+	if (!ORGIBL::Get().Project(usesEnvironment ? &environment : nullptr, sky))
+		DispatchProjections(diffuseIBLShader, usesEnvironment ? &environment : nullptr, sky);
 
 	// Set PS shader resource
 	dynamicIBLValid = true;
@@ -450,6 +441,7 @@ void IBL::Prepass()
 void IBL::SetupResources()
 {
 	GetDiffuseIBLCS();
+	ORGIBL::Get().Setup(globals::features::dynamicCubemaps.loaded);
 
 	{
 		D3D11_TEXTURE2D_DESC texDesc{

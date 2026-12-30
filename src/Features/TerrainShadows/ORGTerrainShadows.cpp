@@ -131,21 +131,6 @@ namespace
 		std::shared_ptr<const UpdateSpec> spec;
 	};
 
-	std::shared_ptr<org::ExternalTextureResource> Import(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels, bool a_unorderedAccess, const char* a_name)
-	{
-		auto& runtime = RenderGraphRuntime::Get();
-		DxvkOrgInteropResourceInfo info{};
-		if (!a_texture || !runtime.DescribeResource(a_texture, info))
-			return nullptr;
-		org::TextureDescription desc{};
-		desc.imageDimensions = { { info.image.extent.width, info.image.extent.height } };
-		desc.channels = a_channels;
-		desc.format = a_format;
-		desc.hasSRV = true;
-		desc.hasUAV = a_unorderedAccess;
-		return RenderGraph::ImportDxvkTexture(runtime.Device(), info.image, desc, a_name);
-	}
-
 	/** @brief The graph's formats of the heightmaps in use. Undefined formats stay with the D3D11 path. */
 	rhi::Format HeightFormat(DXGI_FORMAT a_format)
 	{
@@ -215,8 +200,8 @@ bool ORGTerrainShadows::SetHeightmap(ID3D11Texture2D* a_heightMap, ID3D11Texture
 		spec->latch = org::LatchBlock::Create("TerrainShadows::UpdateLatch", spec->maxDispatches * static_cast<std::uint32_t>(sizeof(Constants)));
 		// One entry per stripe.
 		spec->gate = RenderGraph::RunGate::Create("TerrainShadows::UpdateGate", spec->maxDispatches);
-		spec->heightMap = Import(a_heightMap, format, 1, false, "TerrainShadows::HeightMap");
-		spec->shadowHeights = Import(a_shadowHeights, rhi::Format::R16G16_Float, 2, true, "TerrainShadows::ShadowHeight");
+		spec->heightMap = RenderGraph::ImportD3D11Texture(a_heightMap, format, 1, false, "TerrainShadows::HeightMap");
+		spec->shadowHeights = RenderGraph::ImportD3D11Texture(a_shadowHeights, rhi::Format::R16G16_Float, 2, true, "TerrainShadows::ShadowHeight");
 		if (!spec->gate || !spec->heightMap || !spec->shadowHeights) {
 			logger::warn("[ORG] Terrain Shadows: the {}x{} heightmap could not be put on the graph and stays on D3D11", desc.Width, desc.Height);
 			return false;

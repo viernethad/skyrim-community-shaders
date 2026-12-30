@@ -3,6 +3,7 @@
 #	include <rhi_interop_vulkan.h>
 
 #	include "RenderGraph/DxvkImageImport.h"
+#	include "RenderGraph/RenderGraphRuntime.h"
 
 #	include <Resources/ExternalTextureResource.h>
 #	include <Resources/TextureDescription.h>
@@ -68,6 +69,31 @@ namespace RenderGraph
 		if (result)
 			result->SetName(a_name);
 		return result;
+	}
+
+	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Texture(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
+		bool a_unorderedAccess, const char* a_name)
+	{
+		auto& runtime = RenderGraphRuntime::Get();
+		DxvkOrgInteropResourceInfo info{};
+		if (!a_texture || a_format == rhi::Format::Unknown || !runtime.DescribeResource(a_texture, info))
+			return nullptr;
+		D3D11_TEXTURE2D_DESC textureDesc{};
+		a_texture->GetDesc(&textureDesc);
+		const auto& image = info.image;
+		org::TextureDescription desc{};
+		for (std::uint32_t mip = 0; mip < (std::max)(image.mipLevels, 1u); ++mip)
+			desc.imageDimensions.push_back({ (std::max)(image.extent.width >> mip, 1u), (std::max)(image.extent.height >> mip, 1u) });
+		const std::uint32_t layers = (std::max)(image.arrayLayers, 1u);
+		// A cube's shader resource view is a cube view, and arraySize counts cubes.
+		desc.isCubemap = (textureDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0 && layers % 6 == 0;
+		desc.arraySize = desc.isCubemap ? layers / 6 : layers;
+		desc.isArray = desc.arraySize > 1;
+		desc.channels = a_channels;
+		desc.format = a_format;
+		desc.hasSRV = true;
+		desc.hasUAV = a_unorderedAccess;
+		return ImportDxvkTexture(runtime.Device(), image, desc, a_name);
 	}
 }
 #endif

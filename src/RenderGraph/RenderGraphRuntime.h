@@ -39,8 +39,9 @@ public:
 	/** @brief The epochs, in frame order: each is a graph of its own that runs at one place in the frame. */
 	enum class Segment : std::uint32_t
 	{
-		TerrainShadows,  // ORGTerrainShadows, in the feature's EarlyPrepass
-		SelfTest,        // RenderGraph::Testing::GraphSelfTest, before Present
+		TerrainShadows,      // ORGTerrainShadows, in the feature's EarlyPrepass
+		ImageBasedLighting,  // ORGIBL, in the feature's Prepass
+		SelfTest,            // RenderGraph::Testing::GraphSelfTest, before Present
 		Count
 	};
 
@@ -64,6 +65,8 @@ public:
 	/** @brief The graph host, to add extensions to, or null while the graph is off. */
 	org::GraphHost* Host();
 	rhi::Device Device();
+	/** @brief Keeps the device's wrapper alive for objects made from it. Null while the graph is off. */
+	std::shared_ptr<const void> DeviceOwner() const;
 	/** @brief The runtime shader compiler (DXC beside the DXVK DLLs), or null. */
 	org::services::ShaderCompiler* ShaderCompiler();
 

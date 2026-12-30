@@ -8,6 +8,7 @@
 
 #include "RenderGraph/DxvkOrgInterop.h"
 
+#include <d3d11.h>
 #include <memory>
 #include <optional>
 
@@ -31,4 +32,9 @@ namespace RenderGraph
 	*  A texture resting in GENERAL is Common-only. */
 	std::shared_ptr<org::ExternalTextureResource> ImportDxvkTexture(rhi::Device a_device, const DxvkOrgInteropImageInfo& a_image,
 		org::TextureDescription a_desc, const char* a_name);
+
+	/** @brief Imports a D3D11 texture with all its mips, a cube as a cube, with a shader resource view and, if asked, an unordered access view.
+	*  Null when DXVK cannot describe it or a_format is unknown. Render thread, with the runtime active. */
+	std::shared_ptr<org::ExternalTextureResource> ImportD3D11Texture(ID3D11Texture2D* a_texture, rhi::Format a_format, std::uint16_t a_channels,
+		bool a_unorderedAccess, const char* a_name);
 }

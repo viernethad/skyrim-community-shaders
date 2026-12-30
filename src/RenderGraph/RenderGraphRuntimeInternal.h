@@ -16,7 +16,7 @@
 struct RenderGraphRuntime::Impl
 {
 	ID3D11Device* d3d11Device = nullptr;
-	std::unique_ptr<rhi::DevicePtr> device = std::make_unique<rhi::DevicePtr>();
+	std::shared_ptr<rhi::DevicePtr> device = std::make_shared<rhi::DevicePtr>();
 	std::shared_ptr<org::Runtime> orgRuntime;
 	std::unique_ptr<org::GraphHost> host;
 	std::unique_ptr<org::services::ShaderCompiler> shaderCompiler;

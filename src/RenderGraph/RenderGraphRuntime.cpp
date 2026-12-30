@@ -318,6 +318,11 @@ void RenderGraphRuntime::StartShaderCompiler(Impl& a_state)
 
 org::services::ShaderCompiler* RenderGraphRuntime::ShaderCompiler() { return impl ? impl->shaderCompiler.get() : nullptr; }
 
+std::shared_ptr<const void> RenderGraphRuntime::DeviceOwner() const
+{
+	return IsActive() ? impl->device : nullptr;
+}
+
 void RenderGraphRuntime::ReleaseAfterGpu(std::shared_ptr<const void> a_owner)
 {
 	if (IsActive())
@@ -436,6 +441,7 @@ void RenderGraphRuntime::Shutdown() {}
 bool RenderGraphRuntime::IsActive() const { return false; }
 const std::string& RenderGraphRuntime::GetDisabledReason() const { return disabledReason; }
 org::GraphHost* RenderGraphRuntime::Host() { return nullptr; }
+std::shared_ptr<const void> RenderGraphRuntime::DeviceOwner() const { return nullptr; }
 bool RenderGraphRuntime::ExecuteEpoch(Segment, const std::function<void(org::RenderGraph&)>&) { return false; }
 void RenderGraphRuntime::ReleaseAfterGpu(std::shared_ptr<const void>) {}
 void RenderGraphRuntime::ReleaseAtShutdown(std::function<void()>) {}

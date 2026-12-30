@@ -1,12 +1,27 @@
+#if defined(CS_ORG_BINDLESS)
+#	include "Common/OrgResources.hlsli"
+
+// The two textures' handles and the sampler's.
+#	define DIFFUSE_IBL_RESOURCES(X)               \
+		X(SRV, TextureCube<float4>, EnvTexture, 0) \
+		X(UAV, RWTexture2D<float4>, IBLTexture, 0) \
+		X(SAMPLER, SamplerState, LinearSampler, 0)
+ORG_PUSH_BLOCK(DIFFUSE_IBL_RESOURCES(ORG_HANDLE))
+#endif
+
 #include "Common/Color.hlsli"
 #include "Common/Math.hlsli"
 #include "Common/SharedData.hlsli"
 #include "Common/Spherical Harmonics/SphericalHarmonics.hlsli"
 
+#if defined(CS_ORG_BINDLESS)
+DIFFUSE_IBL_RESOURCES(ORG_RESOURCE)
+#else
 TextureCube<float4> EnvTexture : register(t0);
 RWTexture2D<sh2> IBLTexture : register(u0);
 
 SamplerState LinearSampler : register(s0);
+#endif
 
 // Performance optimization: Use 16x16 samples (256 total) instead of 32x32 (1024)
 // Quality difference is negligible but performance gain is ~4x
