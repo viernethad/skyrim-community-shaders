@@ -2529,6 +2529,7 @@ void State::SetupResources()
 
 	const auto featureDataSize = GetFeatureBufferData(false).second;
 	featureDataCB = new ConstantBuffer(ConstantBufferDesc((uint32_t)featureDataSize), "State::FeatureDataCB");
+	featureDataBytes = static_cast<uint32_t>(featureDataSize);
 
 	// Grab main texture to get resolution
 	// VR cannot use viewport->screenWidth/Height as it's the desktop preview window's resolution and not HMD
@@ -3084,6 +3085,7 @@ void State::UpdateSharedData([[maybe_unused]] bool a_inWorld, [[maybe_unused]] b
 		}
 
 		sharedDataCB->Update(data);
+		lastSharedData = data;
 	}
 
 	UpdateFeatureData(a_inWorld);
@@ -3099,6 +3101,8 @@ void State::UpdateFeatureData(bool a_inWorld)
 
 	const auto [data, size] = GetFeatureBufferData(a_inWorld);
 	featureDataCB->Update(data, size);
+	const auto* bytes = reinterpret_cast<const std::byte*>(data);
+	lastFeatureData.assign(bytes, bytes + size);
 }
 
 void State::ClearDisabledFeatures()

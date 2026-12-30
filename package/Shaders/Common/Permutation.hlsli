@@ -1,6 +1,8 @@
 #ifndef __PERMUTATION_DEPENDENCY_HLSL__
 #define __PERMUTATION_DEPENDENCY_HLSL__
 
+#include "Common/NamespacedCBuffer.hlsli"
+
 namespace Permutation
 {
 
@@ -103,17 +105,26 @@ namespace Permutation
 		static const uint ProjectedTextureIsSRGB = (1 << 12);
 	}
 
-	cbuffer PerShader : register(b4)
+	ORG_SHARED_CBUFFER(PerShader, Permutation, 4)
 	{
-		uint VertexShaderDescriptor;
-		uint PixelShaderDescriptor;
-		uint ExtraShaderDescriptor;
-		uint ExtraFeatureDescriptor;
-		float GrassCanopyHeight;
-		uint EnableGrassLightingModel;
-		uint TerrainHistoryReset;
-		uint GrassPadding;
+		uint NSCB(Permutation, VertexShaderDescriptor);
+		uint NSCB(Permutation, PixelShaderDescriptor);
+		uint NSCB(Permutation, ExtraShaderDescriptor);
+		uint NSCB(Permutation, ExtraFeatureDescriptor);
+		float NSCB(Permutation, GrassCanopyHeight);
+		uint NSCB(Permutation, EnableGrassLightingModel);
+		uint NSCB(Permutation, TerrainHistoryReset);
+		uint NSCB(Permutation, GrassPadding);
 	};
+	ORG_SHARED_VIEW(Permutation)
+	ORG_SHARED_ALIAS(Permutation, Permutation, uint, VertexShaderDescriptor)
+	ORG_SHARED_ALIAS(Permutation, Permutation, uint, PixelShaderDescriptor)
+	ORG_SHARED_ALIAS(Permutation, Permutation, uint, ExtraShaderDescriptor)
+	ORG_SHARED_ALIAS(Permutation, Permutation, uint, ExtraFeatureDescriptor)
+	ORG_SHARED_ALIAS(Permutation, Permutation, float, GrassCanopyHeight)
+	ORG_SHARED_ALIAS(Permutation, Permutation, uint, EnableGrassLightingModel)
+	ORG_SHARED_ALIAS(Permutation, Permutation, uint, TerrainHistoryReset)
+	ORG_SHARED_ALIAS(Permutation, Permutation, uint, GrassPadding)
 
 }
 #endif  // __PERMUTATION_DEPENDENCY_HLSL__

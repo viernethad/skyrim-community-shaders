@@ -576,6 +576,10 @@ public:
 	static_assert(offsetof(SharedDataCB, VolumetricLightingCustomColor) == offsetof(SharedDataCB, VRFoveationCenterOffsets) + sizeof(float4));
 	ConstantBuffer* sharedDataCB = nullptr;
 	ConstantBuffer* featureDataCB = nullptr;
+	/** @brief What sharedDataCB and featureDataCB hold, for the render graph (SharedConstants). */
+	SharedDataCB lastSharedData{};
+	std::vector<std::byte> lastFeatureData;
+	uint32_t featureDataBytes = 0;
 
 	PermutationCB permutationData{};
 	PermutationCB permutationDataPrevious{};

@@ -4,6 +4,7 @@
 #	include "Globals.h"
 #	include "RenderGraph/Async/Lanes.h"
 #	include "RenderGraph/ProgramService.h"
+#	include "RenderGraph/SharedConstants.h"
 
 #	include <Render/Runtime/IUploadService.h>
 #	include <Render/Runtime/OpenRenderGraphSettings.h>
@@ -358,8 +359,10 @@ bool RenderGraphRuntime::ExecuteEpoch(Segment a_segment, const std::function<voi
 
 void RenderGraphRuntime::FinishSetup()
 {
-	if (IsActive())
-		RenderGraph::Programs::JoinSetup("the end of setup");
+	if (!IsActive())
+		return;
+	SharedConstants::Make();
+	RenderGraph::Programs::JoinSetup("the end of setup");
 }
 
 void RenderGraphRuntime::MoveOwnerThread()

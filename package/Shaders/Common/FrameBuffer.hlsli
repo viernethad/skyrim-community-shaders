@@ -1,33 +1,51 @@
 #ifndef __FRAMEBUFFER_DEPENDENCY_HLSL__
 #define __FRAMEBUFFER_DEPENDENCY_HLSL__
 
+#include "Common/NamespacedCBuffer.hlsli"
+
 namespace FrameBuffer
 {
 
-	cbuffer PerFrame : register(b12)
+	ORG_SHARED_CBUFFER(PerFrame, FrameBuffer, 12)
 	{
-		row_major float4x4 CameraView[2] : packoffset(c0);
-		row_major float4x4 CameraProj[2] : packoffset(c8);
-		row_major float4x4 CameraViewProj[2] : packoffset(c16);
-		row_major float4x4 CameraViewProjUnjittered[2] : packoffset(c24);
-		row_major float4x4 CameraPreviousViewProjUnjittered[2] : packoffset(c32);
-		row_major float4x4 CameraProjUnjittered[2] : packoffset(c40);
-		row_major float4x4 CameraProjUnjitteredInverse[2] : packoffset(c48);
-		row_major float4x4 CameraViewInverse[2] : packoffset(c56);
-		row_major float4x4 CameraViewProjInverse[2] : packoffset(c64);
-		row_major float4x4 CameraProjInverse[2] : packoffset(c72);
-		float4 CameraPosAdjust[2] : packoffset(c80);
-		float4 CameraPreviousPosAdjust[2] : packoffset(c82);  // fDRClampOffset in w
-		float4 FrameParams : packoffset(c84);                 // inverse fGamma in x, some flags in yzw
-		float4 DynamicResolutionParams1 : packoffset(c85);    // fDynamicResolutionWidthRatio in x,
+		row_major float4x4 NSCB(FrameBuffer, CameraView)[2] ORG_SHARED_PACKOFFSET(c0);
+		row_major float4x4 NSCB(FrameBuffer, CameraProj)[2] ORG_SHARED_PACKOFFSET(c8);
+		row_major float4x4 NSCB(FrameBuffer, CameraViewProj)[2] ORG_SHARED_PACKOFFSET(c16);
+		row_major float4x4 NSCB(FrameBuffer, CameraViewProjUnjittered)[2] ORG_SHARED_PACKOFFSET(c24);
+		row_major float4x4 NSCB(FrameBuffer, CameraPreviousViewProjUnjittered)[2] ORG_SHARED_PACKOFFSET(c32);
+		row_major float4x4 NSCB(FrameBuffer, CameraProjUnjittered)[2] ORG_SHARED_PACKOFFSET(c40);
+		row_major float4x4 NSCB(FrameBuffer, CameraProjUnjitteredInverse)[2] ORG_SHARED_PACKOFFSET(c48);
+		row_major float4x4 NSCB(FrameBuffer, CameraViewInverse)[2] ORG_SHARED_PACKOFFSET(c56);
+		row_major float4x4 NSCB(FrameBuffer, CameraViewProjInverse)[2] ORG_SHARED_PACKOFFSET(c64);
+		row_major float4x4 NSCB(FrameBuffer, CameraProjInverse)[2] ORG_SHARED_PACKOFFSET(c72);
+		float4 NSCB(FrameBuffer, CameraPosAdjust)[2] ORG_SHARED_PACKOFFSET(c80);
+		float4 NSCB(FrameBuffer, CameraPreviousPosAdjust)[2] ORG_SHARED_PACKOFFSET(c82);  // fDRClampOffset in w
+		float4 NSCB(FrameBuffer, FrameParams) ORG_SHARED_PACKOFFSET(c84);                 // inverse fGamma in x, some flags in yzw
+		float4 NSCB(FrameBuffer, DynamicResolutionParams1) ORG_SHARED_PACKOFFSET(c85);    // fDynamicResolutionWidthRatio in x,
 															  // fDynamicResolutionHeightRatio in y,
 															  // fDynamicResolutionPreviousWidthRatio in z,
 															  // fDynamicResolutionPreviousHeightRatio in w
-		float4 DynamicResolutionParams2 : packoffset(c86);    // inverse fDynamicResolutionWidthRatio in x, inverse
+		float4 NSCB(FrameBuffer, DynamicResolutionParams2) ORG_SHARED_PACKOFFSET(c86);    // inverse fDynamicResolutionWidthRatio in x, inverse
 															  // fDynamicResolutionHeightRatio in y,
 															  // fDynamicResolutionWidthRatio - fDRClampOffset in z,
 															  // fDynamicResolutionPreviousWidthRatio - fDRClampOffset in w
-	}
+	};
+	ORG_SHARED_VIEW(FrameBuffer)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraView, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraProj, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraViewProj, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraViewProjUnjittered, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraPreviousViewProjUnjittered, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraProjUnjittered, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraProjUnjitteredInverse, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraViewInverse, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraViewProjInverse, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4x4, CameraProjInverse, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4, CameraPosAdjust, 2)
+	ORG_SHARED_ARRAY_ALIAS(FrameBuffer, FrameBuffer, float4, CameraPreviousPosAdjust, 2)
+	ORG_SHARED_ALIAS(FrameBuffer, FrameBuffer, float4, FrameParams)
+	ORG_SHARED_ALIAS(FrameBuffer, FrameBuffer, float4, DynamicResolutionParams1)
+	ORG_SHARED_ALIAS(FrameBuffer, FrameBuffer, float4, DynamicResolutionParams2)
 
 	/**
 	 * @brief Clamps already dynamic-resolution-adjusted UVs to the valid render region.

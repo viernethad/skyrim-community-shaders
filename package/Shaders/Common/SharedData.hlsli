@@ -4,6 +4,7 @@
 #include "Common/ReverseZ.hlsli"
 
 #include "Common/FrameBuffer.hlsli"
+#include "Common/NamespacedCBuffer.hlsli"
 #include "Common/Spherical Harmonics/SphericalHarmonics.hlsli"
 #include "Common/VR.hlsli"
 
@@ -11,57 +12,95 @@ namespace SharedData
 {
 
 #if defined(PSHADER) || defined(CSHADER) || defined(COMPUTESHADER)
-	cbuffer SharedData : register(b5)
+	ORG_SHARED_CBUFFER(SharedData, SharedData, 5)
 	{
-		float4 WaterData[25];
-		float4 DirLightDirection;
-		float4 DirLightColor;
-		float4 CameraData;
-		float4 BufferDim;
-		float Timer;
-		uint FrameCount;
-		uint FrameCountAlwaysActive;
-		bool InInterior;                // If the area lacks a directional shadow light e.g. the sun or moon
-		bool InMapMenu;                 // If the world/local map is open (note that the renderer is still deferred here)
-		bool HideSky;                   // HideSky flag in WorldSpace, e.g. Blackreach
-		float MipBias;                  // Offset to mip level for TAA sharpness
-		float WaterSystemHeight;        // TES::GetWaterHeight at eye-0 in camera-relative Z; -FLT_MAX when no water body found
-		float RefractionScale;          // Global scale for ImageSpace refraction heat warp (1.0 = base CSX)
-		float PBRMetalReflectionScale;  // Global scale for PBR metal reflections (1.0 = default)
-		float PBRMetalHighlightScale;   // Global scale for direct PBR metal highlights (1.0 = default)
-		uint HasDirectionalShadows;     // Exterior or Interior Sun directional shadow availability
-		float VolumetricLightingSaturation;
-		float VolumetricLightingReserved;
-		float SSSHumanMaleIntensity;
-		float SSSHumanMaleSaturation;
-		float SSSHumanMaleBrightness;
-		float SSSHumanMaleBaseSaturation;
-		float SSSHumanFemaleIntensity;
-		float SSSHumanFemaleSaturation;
-		float SSSHumanFemaleBrightness;
-		float SSSHumanFemaleBaseSaturation;
-		uint VolumetricShadowsEnabled;
-		float VolumetricLightingOpacity;
-		float4 AmbientSHR;
-		float4 AmbientSHG;
-		float4 AmbientSHB;
-		float4 VRFoveationData0;          // x=center scale, y=feather, z=horizontal scale, w=lighting auxiliary mode: 0 off, 1 feathered, 2 hard cutoff
-		float4 VRFoveationModes;          // x=SSR raymarch mode, y=water parallax mode, z=Wetterness dynamic detail mode, w=unused: 0 off, 1 feathered, 2 hard cutoff
-		float4 VRFoveationCenterOffsets;  // xy=left eye offset, zw=right eye offset
+		float4 NSCB(SharedData, WaterData)[25];
+		float4 NSCB(SharedData, DirLightDirection);
+		float4 NSCB(SharedData, DirLightColor);
+		float4 NSCB(SharedData, CameraData);
+		float4 NSCB(SharedData, BufferDim);
+		float NSCB(SharedData, Timer);
+		uint NSCB(SharedData, FrameCount);
+		uint NSCB(SharedData, FrameCountAlwaysActive);
+		ORG_SHARED_BOOL NSCB(SharedData, InInterior);                // If the area lacks a directional shadow light e.g. the sun or moon
+		ORG_SHARED_BOOL NSCB(SharedData, InMapMenu);                 // If the world/local map is open (note that the renderer is still deferred here)
+		ORG_SHARED_BOOL NSCB(SharedData, HideSky);                   // HideSky flag in WorldSpace, e.g. Blackreach
+		float NSCB(SharedData, MipBias);                  // Offset to mip level for TAA sharpness
+		float NSCB(SharedData, WaterSystemHeight);        // TES::GetWaterHeight at eye-0 in camera-relative Z; -FLT_MAX when no water body found
+		float NSCB(SharedData, RefractionScale);          // Global scale for ImageSpace refraction heat warp (1.0 = base CSX)
+		float NSCB(SharedData, PBRMetalReflectionScale);  // Global scale for PBR metal reflections (1.0 = default)
+		float NSCB(SharedData, PBRMetalHighlightScale);   // Global scale for direct PBR metal highlights (1.0 = default)
+		uint NSCB(SharedData, HasDirectionalShadows);     // Exterior or Interior Sun directional shadow availability
+		float NSCB(SharedData, VolumetricLightingSaturation);
+		float NSCB(SharedData, VolumetricLightingReserved);
+		float NSCB(SharedData, SSSHumanMaleIntensity);
+		float NSCB(SharedData, SSSHumanMaleSaturation);
+		float NSCB(SharedData, SSSHumanMaleBrightness);
+		float NSCB(SharedData, SSSHumanMaleBaseSaturation);
+		float NSCB(SharedData, SSSHumanFemaleIntensity);
+		float NSCB(SharedData, SSSHumanFemaleSaturation);
+		float NSCB(SharedData, SSSHumanFemaleBrightness);
+		float NSCB(SharedData, SSSHumanFemaleBaseSaturation);
+		uint NSCB(SharedData, VolumetricShadowsEnabled);
+		float NSCB(SharedData, VolumetricLightingOpacity);
+		float4 NSCB(SharedData, AmbientSHR);
+		float4 NSCB(SharedData, AmbientSHG);
+		float4 NSCB(SharedData, AmbientSHB);
+		float4 NSCB(SharedData, VRFoveationData0);          // x=center scale, y=feather, z=horizontal scale, w=lighting auxiliary mode: 0 off, 1 feathered, 2 hard cutoff
+		float4 NSCB(SharedData, VRFoveationModes);          // x=SSR raymarch mode, y=water parallax mode, z=Wetterness dynamic detail mode, w=unused: 0 off, 1 feathered, 2 hard cutoff
+		float4 NSCB(SharedData, VRFoveationCenterOffsets);  // xy=left eye offset, zw=right eye offset
 
-		float4 VolumetricLightingCustomColor;  // rgb=custom color, w=contribution
-		float4 VolumetricLightingClarity;      // x=haze suppression, y=shaft intensity, zw=reserved
+		float4 NSCB(SharedData, VolumetricLightingCustomColor);  // rgb=custom color, w=contribution
+		float4 NSCB(SharedData, VolumetricLightingClarity);      // x=haze suppression, y=shaft intensity, zw=reserved
 	};
+	ORG_SHARED_VIEW(SharedData)
+	ORG_SHARED_ARRAY_ALIAS(SharedData, SharedData, float4, WaterData, 25)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, DirLightDirection)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, DirLightColor)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, CameraData)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, BufferDim)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, Timer)
+	ORG_SHARED_ALIAS(SharedData, SharedData, uint, FrameCount)
+	ORG_SHARED_ALIAS(SharedData, SharedData, uint, FrameCountAlwaysActive)
+	ORG_SHARED_ALIAS(SharedData, SharedData, bool, InInterior)
+	ORG_SHARED_ALIAS(SharedData, SharedData, bool, InMapMenu)
+	ORG_SHARED_ALIAS(SharedData, SharedData, bool, HideSky)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, MipBias)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, WaterSystemHeight)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, RefractionScale)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, PBRMetalReflectionScale)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, PBRMetalHighlightScale)
+	ORG_SHARED_ALIAS(SharedData, SharedData, uint, HasDirectionalShadows)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, VolumetricLightingSaturation)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, VolumetricLightingReserved)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, SSSHumanMaleIntensity)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, SSSHumanMaleSaturation)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, SSSHumanMaleBrightness)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, SSSHumanMaleBaseSaturation)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, SSSHumanFemaleIntensity)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, SSSHumanFemaleSaturation)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, SSSHumanFemaleBrightness)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, SSSHumanFemaleBaseSaturation)
+	ORG_SHARED_ALIAS(SharedData, SharedData, uint, VolumetricShadowsEnabled)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float, VolumetricLightingOpacity)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, AmbientSHR)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, AmbientSHG)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, AmbientSHB)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, VRFoveationData0)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, VRFoveationModes)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, VRFoveationCenterOffsets)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, VolumetricLightingCustomColor)
+	ORG_SHARED_ALIAS(SharedData, SharedData, float4, VolumetricLightingClarity)
 
 	struct GrassLightingSettings
 	{
 		float Glossiness;
 		float SpecularStrength;
 		float SubsurfaceScatteringAmount;
-		bool OverrideComplexGrassSettings;
+		ORG_SHARED_BOOL OverrideComplexGrassSettings;
 
 		float BasicGrassBrightness;
-		bool EnableWrappedLighting;
+		ORG_SHARED_BOOL EnableWrappedLighting;
 		float ComplexGrassThreshold;
 		uint Enabled;
 		uint EnableNewLightingModel;
@@ -74,14 +113,14 @@ namespace SharedData
 
 	struct CPMSettings
 	{
-		bool EnableComplexMaterial;
-		bool EnableParallax;
-		bool EnableTerrainParallax;
-		bool EnableHeightBlending;
-		bool EnableShadows;
-		bool EnableParallaxWarpingFix;
+		ORG_SHARED_BOOL EnableComplexMaterial;
+		ORG_SHARED_BOOL EnableParallax;
+		ORG_SHARED_BOOL EnableTerrainParallax;
+		ORG_SHARED_BOOL EnableHeightBlending;
+		ORG_SHARED_BOOL EnableShadows;
+		ORG_SHARED_BOOL EnableParallaxWarpingFix;
 		float ParallaxStrength;
-		bool EnableTerrainShadowFix;
+		ORG_SHARED_BOOL EnableTerrainShadowFix;
 	};
 
 	struct CubemapCreatorSettings
@@ -95,7 +134,7 @@ namespace SharedData
 
 	struct TerraOccSettings
 	{
-		bool EnableTerrainShadow;
+		ORG_SHARED_BOOL EnableTerrainShadow;
 		float3 Scale;
 		float2 ZRange;
 		float2 Offset;
@@ -122,7 +161,7 @@ namespace SharedData
 		float Wetness;
 		float PuddleWetness;
 
-		bool EnableWetnessEffects;
+		ORG_SHARED_BOOL EnableWetnessEffects;
 		float MaxRainWetness;
 		float MaxPuddleWetness;
 		float MaxShoreWetness;
@@ -135,10 +174,10 @@ namespace SharedData
 		float MinRainWetness;
 		float SkinWetness;
 		float WeatherTransitionSpeed;
-		bool EnableRaindropFx;
+		ORG_SHARED_BOOL EnableRaindropFx;
 
-		bool EnableSplashes;
-		bool EnableRipples;
+		ORG_SHARED_BOOL EnableSplashes;
+		ORG_SHARED_BOOL EnableRipples;
 		uint EnableVanillaRipples;
 		float RaindropFxRange;
 
@@ -630,38 +669,68 @@ namespace SharedData
 		float3 noMapTransmissionProfile;
 	};
 
-	cbuffer FeatureData : register(b6)
+	ORG_SHARED_CBUFFER(FeatureData, FeatureData, 6)
 	{
-		GrassLightingSettings grassLightingSettings;
-		CPMSettings extendedMaterialSettings;
-		CubemapCreatorSettings cubemapCreatorSettings;
-		TerraOccSettings terraOccSettings;
-		LightLimitFixSettings lightLimitFixSettings;
-		WetnessEffectsSettings wetnessEffectsSettings;
-		WetternessSettings wetternessSettings;
-		SkylightingSettings skylightingSettings;
-		CloudShadowsSettings cloudShadowsSettings;
-		LODBlendingSettings lodBlendingSettings;
-		HairSpecularSettings hairSpecularSettings;
-		TerrainVariationSettings terrainVariationSettings;
-		IBLSettings iblSettings;
-		ExtendedTranslucencySettings extendedTranslucencySettings;
-		AdaptiveBalanceSettings adaptiveBalanceSettings;
-		LinearLightingSettings linearLightingSettings;
-		TerrainBlendingSettings terrainBlendingSettings;
-		TruePBRSettings truePBRSettings;
-		FoliageLightingSettings foliageLightingSettings;
-		UnifiedWaterSettings unifiedWaterSettings;
-		WaterAppearanceSettings waterAppearanceSettings;
-		BloomSettings bloomSettings;
-		SkinData skinData;
+		GrassLightingSettings NSCB(SharedData, grassLightingSettings);
+		CPMSettings NSCB(SharedData, extendedMaterialSettings);
+		CubemapCreatorSettings NSCB(SharedData, cubemapCreatorSettings);
+		TerraOccSettings NSCB(SharedData, terraOccSettings);
+		LightLimitFixSettings NSCB(SharedData, lightLimitFixSettings);
+		WetnessEffectsSettings NSCB(SharedData, wetnessEffectsSettings);
+		WetternessSettings NSCB(SharedData, wetternessSettings);
+		SkylightingSettings NSCB(SharedData, skylightingSettings);
+		CloudShadowsSettings NSCB(SharedData, cloudShadowsSettings);
+		LODBlendingSettings NSCB(SharedData, lodBlendingSettings);
+		HairSpecularSettings NSCB(SharedData, hairSpecularSettings);
+		TerrainVariationSettings NSCB(SharedData, terrainVariationSettings);
+		IBLSettings NSCB(SharedData, iblSettings);
+		ExtendedTranslucencySettings NSCB(SharedData, extendedTranslucencySettings);
+		AdaptiveBalanceSettings NSCB(SharedData, adaptiveBalanceSettings);
+		LinearLightingSettings NSCB(SharedData, linearLightingSettings);
+		TerrainBlendingSettings NSCB(SharedData, terrainBlendingSettings);
+		TruePBRSettings NSCB(SharedData, truePBRSettings);
+		FoliageLightingSettings NSCB(SharedData, foliageLightingSettings);
+		UnifiedWaterSettings NSCB(SharedData, unifiedWaterSettings);
+		WaterAppearanceSettings NSCB(SharedData, waterAppearanceSettings);
+		BloomSettings NSCB(SharedData, bloomSettings);
+		SkinData NSCB(SharedData, skinData);
 #	if defined(SNOW_COVER) && defined(PSHADER)
-		SnowCoverSettings snowCoverSettings;
+		SnowCoverSettings NSCB(SharedData, snowCoverSettings);
 #		if defined(WETTERNESS)
-		SnowMeltSettings snowMeltSettings;
+		SnowMeltSettings NSCB(SharedData, snowMeltSettings);
 #		endif
 #	endif
 	};
+	ORG_SHARED_VIEW(FeatureData)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, GrassLightingSettings, grassLightingSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, CPMSettings, extendedMaterialSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, CubemapCreatorSettings, cubemapCreatorSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, TerraOccSettings, terraOccSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, LightLimitFixSettings, lightLimitFixSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, WetnessEffectsSettings, wetnessEffectsSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, WetternessSettings, wetternessSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, SkylightingSettings, skylightingSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, CloudShadowsSettings, cloudShadowsSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, LODBlendingSettings, lodBlendingSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, HairSpecularSettings, hairSpecularSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, TerrainVariationSettings, terrainVariationSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, IBLSettings, iblSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, ExtendedTranslucencySettings, extendedTranslucencySettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, AdaptiveBalanceSettings, adaptiveBalanceSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, LinearLightingSettings, linearLightingSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, TerrainBlendingSettings, terrainBlendingSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, TruePBRSettings, truePBRSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, FoliageLightingSettings, foliageLightingSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, UnifiedWaterSettings, unifiedWaterSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, WaterAppearanceSettings, waterAppearanceSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, BloomSettings, bloomSettings)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, SkinData, skinData)
+#	if defined(SNOW_COVER) && defined(PSHADER)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, SnowCoverSettings, snowCoverSettings)
+#		if defined(WETTERNESS)
+	ORG_SHARED_ALIAS(FeatureData, SharedData, SnowMeltSettings, snowMeltSettings)
+#		endif
+#	endif
 
 	static const uint LOD_BLENDING_FLAG_DISABLE_TERRAIN_VERTEX_COLORS = 1u;
 	static const uint LOD_BLENDING_FLAG_ENABLED = 2u;
